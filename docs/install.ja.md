@@ -99,10 +99,18 @@ Stop-Service Huzfapi
 
 ### Linux（systemd）
 
+Linux の root 権限の Bash で実行します。curl、tar、sha256sum、systemd が必要です。amd64 または arm64 を判別し、最新安定版をダウンロードして SHA-256 を検証します。初回に表示されるランダムな管理者パスワードを保存し、すぐに変更してください。再実行するとデータと設定を保持したまま更新します。
+
 ```bash
-tar -xzf huzfapi-server-linux-amd64.tar.gz
-cd huzfapi-server-linux-amd64      # 展開後のディレクトリ名に合わせてください
-sudo bash install.sh
+bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/beta/install-linux.sh)
+```
+
+初回は `--bind 127.0.0.1 --port 13065` で待ち受けを制限できます。`--version v1.0.0` でバージョンを指定できます。`--download-only DIR` は root 権限なしで検証し、空のディレクトリに展開します。ダウンロード済みのファイルを手動でインストールする場合は以下を実行します。
+
+```bash
+pkg=$(mktemp -d)
+tar -xzf huzfapi-server-linux-amd64.tar.gz -C "$pkg"
+sudo bash "$pkg/install.sh"
 ```
 
 スクリプトはデフォルトで**現在のログインユーザー**で実行します（ログイン不可のシステムアカウントは作成しません。`sudo` 実行時は呼び出し元ユーザー、`root` 直接実行時は `root` になります。別の既存ログインユーザーを指定する場合は `sudo bash install.sh --user <ユーザー名>` を使用）。プログラムを `/opt/huzfapi`、データを `/var/lib/huzfapi`、設定を `/etc/huzfapi/huzfapi.env` に配置し、systemd ユニットを `enable + start` します。
@@ -181,6 +189,38 @@ Linux では `/etc/huzfapi/huzfapi.env` に、Windows ではサービスのレ�
 **Trae 応答の完全性チェック（デスクトップ / サーバー / Docker）**：既定で有効です。互換性による誤判定を調査する場合に限り、ゲートウェイのプロセス環境に `HUZFAPI_TRAE_NO_REQUIRE_TERMINAL=1` を設定し（`true` / `yes` / `on` も可）、ゲートウェイを再起動してプラグインに新しい環境を継承させてください。無効にすると、上流の完了通知がない途中までの応答を再び成功として扱う可能性があります。変数を削除して再起動するとチェックが復元されます。この設定には、本修正を含むプロバイダープラグインが必要です。
 
 ## Docker
+
+### Linux の簡単セットアップ（いずれかを選択）
+
+root 権限の Bash で実行します。curl、Git、Docker Compose が必要です。Docker がない場合は `--install-docker` を追加できます。`beta` のスクリプトは最新安定版の SHA-256 を検証して軽量イメージを作成します。ソースからビルドするには `--build` を指定します。初回の管理者パスワードは一度だけ表示されます。すぐに変更してください。既存のパスワードは保持されます。
+
+#### Docker に直接接続
+
+```bash
+bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/beta/install-docker.sh)
+```
+
+既定のディレクトリは `/opt/huzfapi-docker` です。`http://<サーバーIP>:3065/` を開きます。`--bind 127.0.0.1 --port 13065` で接続を制限できます。公開時は HTTPS を使用してください。
+
+#### Docker と Caddy リバースプロキシ
+
+```bash
+bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/beta/install-proxy.sh) --domain api.example.com
+```
+
+DNS をサーバーに向け、TCP 80 と 443 を開放し、例のドメインを置き換えてください。Caddy が HTTPS 証明書を自動取得し、SSE と WebSocket を転送します。`--domain` を省略すると HTTP のみで、既定は 80 番です。`--http-port 8080` で変更できます。バックエンドの公開先は `127.0.0.1` のみです。宝塔が 80 または 443 を使用中なら次の方法を使います。
+
+#### 宝塔と Docker
+
+```bash
+bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/beta/install.sh)
+```
+
+既定のディレクトリは `/www/wwwroot/huzfapi` です。引数なしでは 3065 番に直接接続します。`--domain api.example.com` を付けるとローカルだけで待ち受け、`baota-reverse-proxy.conf` を生成します。`location /` を対象サイトに設定し、Nginx の設定を検証して再読み込みします。既存サイトは変更されません。配置先を公開サイトのルートにしないでください。
+
+同じスクリプトと `--dir` で再実行して更新します。`.env` と `data/` を一緒にバックアップしてください。モード変更前はバックアップを取り、元のサービスを停止してください。詳細は各スクリプトの `--help` を参照してください。
+
+### 手動ビルド
 
 Huzfapi のソースディレクトリでローカルイメージをビルドします。更新するには、最新のソースを取得して再ビルドします。
 

@@ -1,0 +1,6 @@
+{$HUZFAPI_SITE} {
+	reverse_proxy huzfapi:3065 {
+		# Flush SSE chunks immediately. Caddy handles WebSocket upgrades.
+		flush_interval -1
+	}
+}

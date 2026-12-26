@@ -99,10 +99,18 @@ Somente SYSTEM e administradores podem gravar os arquivos do programa. A pasta d
 
 ### Linux (systemd)
 
+Execute no Bash como root no Linux com curl, tar, sha256sum e systemd. O script identifica amd64 ou arm64, baixa a versão estável mais recente e verifica o SHA-256. Guarde a senha aleatória do administrador e altere-a imediatamente. Executar novamente atualiza o serviço e preserva os dados e as configurações.
+
 ```bash
-tar -xzf huzfapi-server-linux-amd64.tar.gz
-cd huzfapi-server-linux-amd64      # ou o nome do diretório extraído
-sudo bash install.sh
+bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/beta/install-linux.sh)
+```
+
+Na primeira instalação, use `--bind 127.0.0.1 --port 13065` para restringir o acesso ou `--version v1.0.0` para fixar uma versão. `--download-only DIR` verifica e extrai o pacote em um diretório vazio sem exigir root. Para instalar manualmente um arquivo já baixado, execute os comandos abaixo.
+
+```bash
+pkg=$(mktemp -d)
+tar -xzf huzfapi-server-linux-amd64.tar.gz -C "$pkg"
+sudo bash "$pkg/install.sh"
 ```
 
 Por padrão, o script executa o serviço com a sua **conta de login atual** (não cria uma conta sem login separada; usa automaticamente o usuário do `sudo`, ou `root` se executado diretamente como root; também é possível indicar outro usuário existente com `sudo bash install.sh --user <usuario>`). Ele instala o programa em `/opt/huzfapi`, coloca os dados em `/var/lib/huzfapi`, escreve a configuração em `/etc/huzfapi/huzfapi.env` e instala a unidade systemd com `enable + start`.
@@ -181,6 +189,38 @@ No Linux coloque-as em `/etc/huzfapi/huzfapi.env`; no Windows edite a chave de r
 **Verificação de integridade da resposta do Trae (desktop / servidor / Docker)**: ativada por padrão. Somente ao investigar falsos positivos de compatibilidade, defina `HUZFAPI_TRAE_NO_REQUIRE_TERMINAL=1` no ambiente do processo do gateway (`true`, `yes` e `on` também são aceitos) e reinicie o gateway para que o plugin herde o novo ambiente. Desativá-la pode voltar a aceitar respostas parciais sem o sinal de conclusão do upstream como bem-sucedidas; remova a variável e reinicie para restaurar a verificação. Essa opção exige o pacote de provedores que contém esta correção.
 
 ## Docker
+
+### Implantação no Linux com um comando (escolha uma opção)
+
+Use o Bash como root com curl, Git e Docker Compose. Se o Docker ainda não estiver instalado, acrescente `--install-docker`. Os scripts da branch `beta` verificam o SHA-256 da versão estável mais recente e criam uma imagem leve. Use `--build` para compilar o código-fonte. A senha gerada aparece uma única vez. Altere-a imediatamente. As senhas existentes no banco são mantidas.
+
+#### Docker com acesso direto
+
+```bash
+bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/beta/install-docker.sh)
+```
+
+O diretório padrão é `/opt/huzfapi-docker`. Abra `http://<IP-do-servidor>:3065/` ou restrinja o acesso com `--bind 127.0.0.1 --port 13065`. Use HTTPS para acesso público.
+
+#### Docker com proxy reverso Caddy
+
+```bash
+bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/beta/install-proxy.sh) --domain api.example.com
+```
+
+Aponte o DNS para o servidor, libere as portas TCP 80 e 443 e substitua o domínio de exemplo. O Caddy obtém o certificado HTTPS e encaminha SSE e WebSocket. Sem `--domain`, serve apenas HTTP na porta 80 ou na indicada por `--http-port 8080`. O backend só é publicado em `127.0.0.1`. Se o Baota já usa 80 ou 443, escolha a opção abaixo.
+
+#### Baota com Docker
+
+```bash
+bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/beta/install.sh)
+```
+
+O diretório padrão é `/www/wwwroot/huzfapi`. Sem opções, acesse a porta 3065 diretamente. Com `--domain api.example.com`, o backend escuta apenas localmente e o script gera `baota-reverse-proxy.conf`. Insira o bloco `location /` no site, teste e recarregue o Nginx. Os arquivos do site são preservados. Mantenha o diretório de implantação fora da raiz pública.
+
+Para atualizar, repita o mesmo comando com o mesmo `--dir`. Faça backup de `.env` e `data/` juntos. Antes de mudar de modo, faça backup e pare o serviço anterior. Veja `--help` em cada script.
+
+### Compilação manual
 
 Crie uma imagem local a partir do diretório do código-fonte do Huzfapi. Para atualizar, baixe o código mais recente e refaça a imagem.
 

@@ -18,6 +18,7 @@ target
 node_modules
 *.md
 .env
+baota-reverse-proxy.conf
 certs
 
 # 桌面壳的 Rust 工程不进镜像（tauri 全家桶），但网关 crate（server/）

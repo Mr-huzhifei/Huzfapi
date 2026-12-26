@@ -1,0 +1,107 @@
+name: deploy-smoke
+
+on:
+  push:
+    branches: [beta, main]
+    paths:
+      - 'install*.sh'
+      - 'scripts/deploy-baota.sh'
+      - 'docker-compose*.yml'
+      - 'packaging/docker/**'
+      - '.github/workflows/deploy-smoke.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Check entry points and reject unsafe arguments
+        run: |
+          set -euo pipefail
+          node scripts/check-packaging.mjs
+          for script in install*.sh scripts/deploy-baota.sh; do
+            bash -n "$script"
+            bash "$script" --help >/dev/null
+          done
+          shellcheck -S warning install*.sh scripts/deploy-baota.sh
+          reject() {
+            local expected=$1 message
+            shift
+            if message=$(bash "$@" 2>&1); then exit 1; fi
+            [[ $message == *"$expected"* ]]
+          }
+          reject '完整域名' install-proxy.sh --domain 'bad/host'
+          reject '127.0.0.1' install-proxy.sh --domain api.example.com --bind 0.0.0.0
+          reject '端口范围' install-docker.sh --port 65536
+          reject '端口冲突' install-proxy.sh --http-port 13066 --port 13066
+          reject '版本号' install-linux.sh --version invalid
+          # A bad digest must stop before extraction or execution.
+          curl() {
+            local dest=${!#}
+            if [[ $dest == *.sha256 ]]; then
+              printf '%064d  %s\n' 0 huzfapi-server-linux-amd64.tar.gz > "$dest"
+            else
+              printf 'invalid archive' > "$dest"
+            fi
+          }
+          export -f curl
+          reject 'SHA-256 校验失败' install-linux.sh --download-only "$RUNNER_TEMP/bad"
+          test ! -e "$RUNNER_TEMP/bad"
+          unset -f curl
+          HUZFAPI_SITE=api.example.com docker compose -f docker-compose.yml \
+            -f docker-compose.proxy.yml -f docker-compose.https.yml config --quiet
+      - name: Install and upgrade the systemd service on a disposable runner
+        run: |
+          set -euo pipefail
+          sudo bash install-linux.sh --bind 127.0.0.1 --port 13065 >/dev/null
+          curl --noproxy '*' -fsS http://127.0.0.1:13065/health >/dev/null
+          before=$(sudo sha256sum /etc/huzfapi/huzfapi.env)
+          sudo bash install-linux.sh --upgrade >/dev/null
+          test "$(sudo sha256sum /etc/huzfapi/huzfapi.env)" = "$before"
+          curl --noproxy '*' --retry 6 --retry-connrefused -fsS http://127.0.0.1:13065/health >/dev/null
+          sudo systemctl stop huzfapi
+      - name: Test Docker, Caddy and the Baota Nginx snippet
+        run: |
+          set -euo pipefail
+          # Clone the tested commit from a temporary bare repo, never a moving branch.
+          origin=$RUNNER_TEMP/origin.git
+          git clone --bare . "$origin"
+          git --git-dir="$origin" update-ref refs/heads/smoke "$GITHUB_SHA"
+          sudo chown -R root:root "$origin"
+          args=(--repo "file://$origin" --branch smoke --port 13066)
+          run() { sudo bash "$@" > /dev/null; }
+          direct=$RUNNER_TEMP/direct
+          run install-docker.sh "${args[@]}" --dir "$direct" --bind 127.0.0.1
+          cd "$direct"
+          test "$(sudo stat -c %a .env)" = 600
+          curl -fsS http://127.0.0.1:13066/health >/dev/null
+          sudo docker compose down
+          cd "$GITHUB_WORKSPACE"
+          proxy=$RUNNER_TEMP/proxy
+          run install-proxy.sh "${args[@]}" --dir "$proxy" --http-bind 127.0.0.1 --http-port 13067
+          cd "$proxy"
+          sudo grep -qx HUZFAPI_BIND_ADDRESS=127.0.0.1 .env
+          sudo docker compose exec -T -e HUZFAPI_SITE=api.example.com caddy caddy validate --config /etc/caddy/Caddyfile
+          before=$(sudo sha256sum .env)
+          sudo touch data/marker
+          curl -fsS http://127.0.0.1:13067/health >/dev/null
+          run "$GITHUB_WORKSPACE/install-proxy.sh" --repo "file://$origin" --branch smoke --dir "$proxy"
+          test "$(sudo sha256sum .env)" = "$before"
+          sudo test -f data/marker
+          curl -fsS http://127.0.0.1:13067/health >/dev/null
+          sudo docker compose down -v
+          cd "$GITHUB_WORKSPACE"
+          baota=$RUNNER_TEMP/baota
+          run install.sh "${args[@]}" --dir "$baota" --domain api.example.com
+          cd "$baota"
+          sudo grep -Fq 'proxy_pass http://127.0.0.1:13066;' baota-reverse-proxy.conf
+          sudo grep -Fq 'proxy_set_header Upgrade $http_upgrade;' baota-reverse-proxy.conf
+          sudo grep -Fq 'proxy_buffering off;' baota-reverse-proxy.conf
+          sudo docker compose down

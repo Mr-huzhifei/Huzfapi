@@ -1,0 +1,6 @@
+# Only claim HTTPS ports when a DNS name is configured.
+services:
+  caddy:
+    ports:
+      - "443:443"
+      - "443:443/udp"

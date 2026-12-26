@@ -33,13 +33,29 @@ for (const artifact of ['name: android-apk', 'name: ios-ipa']) {
   assert(mobile.includes(artifact), `mobile-packages.yml 缺少 artifact ${artifact}`)
 }
 for (const file of [
+  'install.sh',
+  'install-linux.sh',
+  'install-docker.sh',
+  'install-proxy.sh',
+  'docker-compose.yml',
+  'docker-compose.proxy.yml',
+  'docker-compose.https.yml',
+  'packaging/docker/Dockerfile.release',
+  'packaging/docker/Caddyfile',
   'scripts/build-windows.mjs',
+  'scripts/deploy-baota.sh',
   'packaging/linux/install.sh',
   'packaging/linux/huzfapi.service',
   'packaging/linux/huzfapi.env.example',
   'packaging/windows/install-service.ps1',
 ]) {
   assert(fs.existsSync(path.join(root, file)), `缺少打包依赖 ${file}`)
+}
+for (const locale of ['', '.en', '.zh-Hant', '.ja', '.ko', '.pt-BR']) {
+  const doc = read(`docs/install${locale}.md`)
+  for (const script of ['install.sh', 'install-linux.sh', 'install-docker.sh', 'install-proxy.sh']) {
+    assert(doc.includes(`/Mr-huzhifei/Huzfapi/beta/${script})`), `install${locale}.md 缺少 ${script} 入口`)
+  }
 }
 assert(build.includes('huzfapi-server-linux-${{ matrix.arch }}.tar.gz'), 'Linux 服务端包名未统一')
 assert(build.includes('huzfapi-server-windows-amd64'), 'Windows 服务端包名未统一')

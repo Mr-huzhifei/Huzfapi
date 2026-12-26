@@ -1,0 +1,24 @@
+# syntax=docker/dockerfile:1
+# Use a checked release on low-memory servers. Dockerfile in the repo root builds from source.
+FROM debian:bookworm-slim
+RUN apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates curl tzdata \
+    && rm -rf /var/lib/apt/lists/*
+COPY install-linux.sh /usr/local/lib/huzfapi-download.sh
+ARG HUZFAPI_VERSION=latest
+# Refresh "latest" when rerunning the deployment without invalidating the apt layer.
+ARG HUZFAPI_REFRESH
+RUN bash /usr/local/lib/huzfapi-download.sh --version "$HUZFAPI_VERSION" --download-only /app \
+    && mv /app/huzfapi-server /usr/local/bin/huzfapi-server
+ENV HUZFAPI_HOST=0.0.0.0 HUZFAPI_PROXY_HOME=/data HUZFAPI_UI_DIR=/app/ui \
+    HUZFAPI_CAPTCHA_ENABLED=1 HUZFAPI_SELF_UPDATE=1 TZ=Asia/Shanghai
+VOLUME ["/data"]
+EXPOSE 3065
+WORKDIR /app
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+    CMD if [ -n "$HUZFAPI_TLS_CERT" ]; then \
+        curl --noproxy '*' -kfsS "https://127.0.0.1:${HUZFAPI_PROXY_PORT:-3065}/health"; \
+    else \
+        curl --noproxy '*' -fsS "http://127.0.0.1:${HUZFAPI_PROXY_PORT:-3065}/health"; \
+    fi
+ENTRYPOINT ["/usr/local/bin/huzfapi-server"]

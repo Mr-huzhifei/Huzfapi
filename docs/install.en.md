@@ -99,10 +99,18 @@ Only SYSTEM and administrators can write program files. Update work files are un
 
 ### Linux (systemd)
 
+Run in a root Bash shell on Linux with curl, tar, sha256sum and systemd. The script detects amd64 or arm64, downloads the latest stable release and checks its SHA-256 digest. Save the random administrator password and change it immediately. Running the command again upgrades the service and preserves data and settings.
+
 ```bash
-tar -xzf huzfapi-server-linux-amd64.tar.gz
-cd huzfapi-server-linux-amd64      # or whatever the unpacked directory is called
-sudo bash install.sh
+bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/beta/install-linux.sh)
+```
+
+Add `--bind 127.0.0.1 --port 13065` on first install for local access or `--version v1.0.0` to pin a release. `--download-only DIR` verifies and extracts to an empty directory without root. To install a previously downloaded archive manually, run the following commands.
+
+```bash
+pkg=$(mktemp -d)
+tar -xzf huzfapi-server-linux-amd64.tar.gz -C "$pkg"
+sudo bash "$pkg/install.sh"
 ```
 
 The script runs the service under your **current login account** by default (no dedicated non-login account is created; it picks the invoking `sudo` user, or `root` when run directly as root, and you can pass `sudo bash install.sh --user <username>` to target another existing login account). It installs the program to `/opt/huzfapi`, puts data in `/var/lib/huzfapi`, writes config to `/etc/huzfapi/huzfapi.env`, and installs the systemd unit with `enable + start`.
@@ -181,6 +189,38 @@ On Linux put them in `/etc/huzfapi/huzfapi.env`; on Windows edit the service reg
 **Trae response completeness check (desktop / server / Docker)**: enabled by default. Only when investigating compatibility false positives, set `HUZFAPI_TRAE_NO_REQUIRE_TERMINAL=1` in the gateway process environment (`true`, `yes` and `on` are also accepted), then restart the gateway so the plugin inherits the new environment. Disabling it may once again accept partial replies without an upstream completion signal as successful; remove the variable and restart to restore the check. This switch requires the provider plugin package containing this fix.
 
 ## Docker
+
+### One-command Linux deployments (choose one)
+
+Use a root Bash shell with curl, Git and Docker Compose. If Docker is missing, add `--install-docker`. The scripts on `beta` verify the latest stable release with SHA-256 and build a lightweight image. Use `--build` to compile from source. Save the generated administrator password shown once and change it immediately. Existing database passwords are preserved.
+
+#### Direct Docker access
+
+```bash
+bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/beta/install-docker.sh)
+```
+
+The default directory is `/opt/huzfapi-docker`. Open `http://<server-IP>:3065/` or restrict access with `--bind 127.0.0.1 --port 13065`. Use HTTPS for public access.
+
+#### Docker with a Caddy reverse proxy
+
+```bash
+bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/beta/install-proxy.sh) --domain api.example.com
+```
+
+Point DNS to the server, open TCP ports 80 and 443 and replace the example domain. Caddy obtains an HTTPS certificate and forwards SSE and WebSocket traffic. Omitting `--domain` enables plain HTTP only on port 80 or `--http-port 8080`. The backend is published on `127.0.0.1` only. If Baota already uses 80 or 443, use the next option.
+
+#### Baota with Docker
+
+```bash
+bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/beta/install.sh)
+```
+
+The default directory is `/www/wwwroot/huzfapi`. With no options, access port 3065 directly. Add `--domain api.example.com` to bind the backend to loopback and generate `baota-reverse-proxy.conf`. Put the `location /` block in your site, test and reload Nginx. The script leaves site files untouched. Keep the deployment directory outside the public document root.
+
+To update, use the same entry point and `--dir`. Back up `.env` and `data/` together. Back up and stop the original service before switching modes. Run each script with `--help` for details.
+
+### Manual build
 
 Build a local image from the Huzfapi source directory. To update, pull the latest source and rebuild.
 

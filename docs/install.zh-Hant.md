@@ -106,10 +106,18 @@ Stop-Service Huzfapi
 
 ### Linux（systemd）
 
+在 Linux 的 root Bash 終端機執行（需要 curl、tar、sha256sum 和 systemd）。指令碼會辨識 amd64 或 arm64，下載最新穩定版並驗證 SHA-256。首次安裝會產生隨機管理員密碼，請儲存並立即變更。再次執行會升級程式，保留設定和資料。
+
 ```bash
-tar -xzf huzfapi-server-linux-amd64.tar.gz
-cd huzfapi-server-linux-amd64      # 或解包後的目錄名
-sudo bash install.sh
+bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/beta/install-linux.sh)
+```
+
+首次安裝可加 `--bind 127.0.0.1 --port 13065` 限制監聽位址，或用 `--version v1.0.0` 指定版本。`--download-only DIR` 只驗證並解壓縮到空目錄，不需要 root。手動安裝已下載的發行包時執行下列指令。
+
+```bash
+pkg=$(mktemp -d)
+tar -xzf huzfapi-server-linux-amd64.tar.gz -C "$pkg"
+sudo bash "$pkg/install.sh"
 ```
 
 腳本會：預設以**目前登入帳號**執行（不新建不可登入系統帳號；透過 `sudo` 執行自動取目前登入使用者，直接 `root` 登入則取 `root`；也可用 `sudo bash install.sh --user <使用者名稱>` 指定其他已存在的登入帳號），裝程式到 `/opt/huzfapi`、資料落 `/var/lib/huzfapi`、設定寫到 `/etc/huzfapi/huzfapi.env`、裝 systemd 單元並 `enable + start`。
@@ -195,6 +203,38 @@ Linux 寫在 `/etc/huzfapi/huzfapi.env`；Windows 改服務登錄檔的
 **Trae 回答完整性檢查（桌面端 / 伺服器端 / Docker）**：預設開啟。僅在排查相容性誤判時，才為閘道行程設定 `HUZFAPI_TRAE_NO_REQUIRE_TERMINAL=1`（也接受 `true` / `yes` / `on`），再重新啟動閘道，讓外掛繼承新環境。關閉後可能再次把缺少上游結束訊號的半截回答視為成功；移除該變數並重新啟動即可恢復檢查。此開關需要包含此修復的「提供商增強」外掛。
 
 ## Docker
+
+### Linux 一鍵部署（擇一）
+
+請在 root Bash 終端機使用 curl、Git 和 Docker Compose。若尚未安裝 Docker，可加 `--install-docker`。指令碼來自 `beta`，預設下載最新穩定版，驗證 SHA-256 後建置輕量映像檔。`--build` 會改用原始碼編譯。隨機管理員密碼只顯示一次，請立即變更。既有資料庫的密碼會保留。
+
+#### Docker 直連
+
+```bash
+bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/beta/install-docker.sh)
+```
+
+預設目錄為 `/opt/huzfapi-docker`，開啟 `http://<伺服器IP>:3065/`。可用 `--bind 127.0.0.1 --port 13065` 限制存取。公開服務請使用 HTTPS。
+
+#### Docker 搭配 Caddy 反向代理
+
+```bash
+bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/beta/install-proxy.sh) --domain api.example.com
+```
+
+將網域指向伺服器，開放 TCP 80 和 443，並替換範例網域。Caddy 會自動申請 HTTPS 憑證並轉送 SSE 和 WebSocket。省略 `--domain` 時只提供 HTTP，預設使用 80，可加 `--http-port 8080`。後端只對應到 `127.0.0.1`。若寶塔已占用 80 或 443，請改用下方入口。
+
+#### 寶塔 Docker
+
+```bash
+bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/beta/install.sh)
+```
+
+預設目錄為 `/www/wwwroot/huzfapi`。不加參數時直連 3065。加上 `--domain api.example.com` 會將後端綁定本機並產生 `baota-reverse-proxy.conf`。請將 `location /` 加入對應網站，檢查並重新載入 Nginx。指令碼不會改寫網站設定。請勿將部署目錄設為公開網站的根目錄。
+
+以相同的入口和 `--dir` 路徑重新執行即可更新。請一起備份 `.env` 和 `data/`。切換模式前請先備份並停止原服務。各指令碼的 `--help` 提供參數說明。
+
+### 手動建置
 
 在 Huzfapi 原始碼根目錄建置本機映像檔。更新時請拉取最新原始碼並重新建置。
 

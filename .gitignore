@@ -44,6 +44,7 @@ dist/
 .env
 data/
 /certs/
+/baota-reverse-proxy.conf
 
 # ── 手机 APK（Capacitor）──────────────────────────────────────
 # android/ 是 `npx cap add android` 生成的原生工程，需要入库：

@@ -17,7 +17,11 @@
 
 services:
   huzfapi:
-    build: .
+    build:
+      context: .
+      dockerfile: ${HUZFAPI_DOCKERFILE:-Dockerfile}
+      args:
+        HUZFAPI_VERSION: ${HUZFAPI_VERSION:-latest}
     image: huzfapi:local
     container_name: huzfapi
     restart: unless-stopped
@@ -35,8 +39,9 @@ services:
     #   resources:
     #     limits:
     #       memory: 1g
+    # 宿主机绑定地址与端口可用 HUZFAPI_BIND_ADDRESS / HUZFAPI_HOST_PORT 覆盖。
     ports:
-      - "3065:3065"
+      - "${HUZFAPI_BIND_ADDRESS:-0.0.0.0}:${HUZFAPI_HOST_PORT:-3065}:${HUZFAPI_PROXY_PORT:-3065}"
     environment:
       # 报表 / 请求日志按天切分用的时区（chrono::Local 读 TZ）。默认北京时间，
       # 海外部署可用 TZ=UTC 等覆盖。
@@ -48,6 +53,8 @@ services:
       HUZFAPI_ADMIN_PASSWORD: ${HUZFAPI_ADMIN_PASSWORD:-}
       # 可选：面板分端口（见文件头说明）。不设则面板与网关同在 3065。
       HUZFAPI_PANEL_PORT: ${HUZFAPI_PANEL_PORT:-}
+      # 容器内监听端口。宝塔脚本保持容器端口为 3065，只通过 HUZFAPI_HOST_PORT 改宿主机端口。
+      HUZFAPI_PROXY_PORT: ${HUZFAPI_PROXY_PORT:-3065}
       # 可选：在 .env 中配置证书和私钥路径，并取消下方证书目录挂载的注释。
       HUZFAPI_TLS_CERT: "${HUZFAPI_TLS_CERT:-}"
       HUZFAPI_TLS_KEY: "${HUZFAPI_TLS_KEY:-}"
@@ -55,7 +62,7 @@ services:
       HUZFAPI_CAPTCHA_ENABLED: ${HUZFAPI_CAPTCHA_ENABLED:-1}
       # 可选：HUZFAPI_VERBOSE / HUZFAPI_ALLOW_NO_KEY / HUZFAPI_PROXY_PORT / HUZFAPI_TRUSTED_PROXIES
       # 可信反代白名单（逗号分隔 CIDR，如 "127.0.0.1/32,172.16.0.0/12"）；默认不启用，不信任转发头
-      # HUZFAPI_TRUSTED_PROXIES: "127.0.0.1/32,172.16.0.0/12"
+      HUZFAPI_TRUSTED_PROXIES: ${HUZFAPI_TRUSTED_PROXIES:-}
       # 容器内更新入口（面板「设置 → 软件更新」一键下载并替换）：镜像里默认 1 开启，
       # 置 0 关闭。注意它替换的是容器里的文件，compose 里的镜像标签不变 —— 见 README「升级」。
       HUZFAPI_SELF_UPDATE: ${HUZFAPI_SELF_UPDATE:-1}

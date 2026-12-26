@@ -1,0 +1,19 @@
+# Loaded alongside docker-compose.yml by install-proxy.sh via COMPOSE_FILE.
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      - huzfapi
+    environment:
+      HUZFAPI_SITE: "${HUZFAPI_SITE:-:80}"
+    ports:
+      - "${HUZFAPI_HTTP_BIND:-0.0.0.0}:${HUZFAPI_HTTP_PORT:-80}:80"
+    volumes:
+      - ./packaging/docker/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  caddy_data:
+  caddy_config:
