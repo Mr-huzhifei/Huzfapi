@@ -1,0 +1,8 @@
+# GitHub 仓库页面的「Sponsor」按钮配置。
+#
+# Huzfapi 的赞助统一走 https://www.huzf.cn/sponsor.html（说明见 docs/SPONSOR.md）。
+# custom 指向该页面后，仓库页面会出现 Sponsor 按钮。
+#
+# 将来接入其它平台（爱发电 / Buy Me a Coffee / GitHub Sponsors 等）时，
+# 在这里追加对应的键（如 buy_me_a_coffee）或往 custom 数组里再加链接即可（最多 4 条）。
+custom: ["https://www.huzf.cn/sponsor.html"]

@@ -1,0 +1,1688 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="system">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Huzf 控制台 · 登录</title>
+  <link rel="icon" type="image/png" sizes="16x16" href="assets/huzf-16.png" />
+  <link rel="icon" type="image/png" sizes="32x32" href="assets/huzf-32.png" />
+  <link rel="apple-touch-icon" href="assets/huzf-192.png" />
+  <script>
+    // 与主面板一致的防闪烁主题与缩放引导：默认跟随系统（与 Huzfvpn 登录页一致）。
+    (function () {
+      var isDesktop = !!(window.workbuddyDesktop && window.workbuddyDesktop.platform && window.workbuddyDesktop.platform !== 'web');
+      var mode = 'system';
+      try {
+        var saved = localStorage.getItem('workbuddy-desktop-theme');
+        if (saved === 'light' || saved === 'dark' || saved === 'system') mode = saved;
+      } catch (e) {}
+      document.documentElement.dataset.theme = mode;
+      var dark = mode === 'dark'
+        || (mode === 'system' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+      document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
+      try {
+        var zoom = Number(localStorage.getItem('workbuddy-desktop-zoom'));
+        if (isFinite(zoom) && zoom >= 80 && zoom <= 130 && window.workbuddyDesktop && window.workbuddyDesktop.setZoom) {
+          window.workbuddyDesktop.setZoom(zoom / 100);
+        }
+      } catch (e) {}
+    })();
+  </script>
+  <script>
+    // 语言引导：在 head 解析期定下界面语言，再同步注入词典（与 index.html 同一套，
+    // 解析规则与 ui/i18n.js 的 resolveLocale 逐字一致，改一处要一起改）。
+    // 登录页的静态文案只有 <title>；卡片内容由 React 岛渲染并走 wbI18n.t，
+    // 内联登录脚本里的用户可见文案也已改走同一套 t()，因此网页端需要同时注入
+    // login 与 accounts 两个分域词典。
+    (function () {
+      var CODES = ['zh-Hans', 'zh-Hant', 'en', 'ja', 'ko', 'pt-BR'];
+      var raw = null;
+      try { raw = localStorage.getItem('workbuddy-desktop-locale'); } catch (e) { /* 存储被禁：按 auto 处理 */ }
+      var locale = 'en';
+      if (raw && raw !== 'auto' && CODES.indexOf(raw) >= 0) {
+        locale = raw;
+      } else {
+        var tags = (navigator.languages && navigator.languages.length) ? navigator.languages : [navigator.language];
+        for (var i = 0; i < tags.length; i++) {
+          var tag = String(tags[i] || '').toLowerCase();
+          if (!tag) continue;
+          if (tag === 'zh-tw' || tag === 'zh-hk' || tag === 'zh-mo' || tag.indexOf('hant') >= 0) { locale = 'zh-Hant'; break; }
+          if (tag.indexOf('zh') === 0) { locale = 'zh-Hans'; break; }
+          if (tag.indexOf('ja') === 0) { locale = 'ja'; break; }
+          if (tag.indexOf('ko') === 0) { locale = 'ko'; break; }
+          if (tag.indexOf('pt') === 0) { locale = 'pt-BR'; break; }
+        }
+      }
+      document.documentElement.lang = locale;
+      if (locale === 'zh-Hans') return; // 简体无词典：查不到即显示简体原文
+      // 桌面壳内（本地资源零网络耗时）直接加载合并词典，覆盖标题栏与远端登录文案；
+      // 网页端仅加载 login 与 accounts 两个分域词典，避免首屏拉取整份主面板词典。
+      window.__WB_I18N_INJECTED = true;
+      if (window.workbuddyDesktop && window.workbuddyDesktop.platform && window.workbuddyDesktop.platform !== 'web') {
+        document.write('<script src="i18n/combined/' + locale + '.js"><\/script>');
+      } else {
+        document.write('<script src="i18n/' + locale + '/login.js"><\/script>');
+        document.write('<script src="i18n/' + locale + '/accounts.js"><\/script>');
+      }
+    })();
+  </script>
+  <!-- 组件库产物（ui-kit + Tailwind，由 ui-islands 构建）：与主面板同一份。
+       远端登录卡与 Turnstile 组件仍依赖它；本机登录页的视觉样式在下面 <style> 里，
+       按 Huzfvpn 登录页逐项移植。 -->
+  <link rel="stylesheet" href="islands/ui.css">
+  <style>
+    /* ==========================================================================
+       Huzfapi 登录页 —— 1:1 移植自 Huzfvpn frontend/src/pages/login/LoginPage.css
+       颜色变量、波浪 + 点阵背景、网格层、双光晕、玻璃卡片、表单与主按钮均按原值保留；
+       antd 的 .ant-* 选择器改写为本页自己的 .fx-* 结构类，叠加上登录页专有的
+       设置浮层、机器人校验、第三方登录与页脚适配。
+       ========================================================================== */
+
+    /* 变量同时挂到 :root，远端登录页的 LoginBrand 在 .login-app 之外也能取到配色 */
+    :root,
+    .login-app {
+      --lab-bg: #eef1f8;
+      --lab-card-bg: #ffffff;
+      --lab-border: #e3e8f0;
+      --lab-border-strong: #d3dae6;
+      --lab-text: #1a2332;
+      --lab-text-sub: #5b6b82;
+      --lab-text-mute: #8b97a8;
+      --lab-primary: #3d5ee0;
+      --lab-primary-hover: #3251cc;
+      --lab-primary-dim: rgba(61, 94, 224, 0.12);
+      --lab-display:
+        'Bahnschrift', 'DIN Alternate', 'Segoe UI Variable Display', system-ui, -apple-system,
+        sans-serif;
+
+      --page-bg: #f2f4f8;
+      --page-card-bg: rgba(255, 255, 255, 0.94);
+      --page-card-shadow:
+        0 24px 64px rgba(16, 24, 40, 0.12), 0 0 0 1px rgba(61, 95, 224, 0.05),
+        0 0 80px rgba(61, 95, 224, 0.04);
+      --page-input-bg: #ffffff;
+      --page-border: #e2e7ee;
+      --page-border-strong: #ccd4df;
+      --page-text: #1a2332;
+      --page-text-sub: #4e5f75;
+      --page-text-mute: #64748b;
+      --page-primary: #3d5fe0;
+      --page-primary-hover: #3251cc;
+      --page-primary-dim: rgba(61, 95, 224, 0.1);
+      --page-danger-dim: rgba(220, 38, 38, 0.08);
+      --page-danger-text: #b91c1c;
+      --page-grid-line: rgba(15, 23, 42, 0.022);
+      --page-glow-1: #a5b4fc;
+      --page-glow-2: #c7d2fe;
+      --page-glow-opacity: 0.3;
+      --page-logo-filter: none;
+    }
+
+    *,
+    *::before,
+    *::after {
+      box-sizing: border-box;
+    }
+
+    html,
+    body {
+      height: auto !important;
+      min-height: 100vh;
+      width: 100% !important;
+      overflow-x: hidden !important;
+      overflow-y: auto !important;
+    }
+
+    body {
+      margin: 0;
+      background: var(--page-bg);
+    }
+
+    #login-app {
+      width: 100%;
+    }
+
+    .login-app {
+      min-height: 100vh;
+      background: var(--page-bg);
+    }
+
+    .login-app.is-dark,
+    :root[data-theme='dark'] {
+      --lab-bg: #0e1524;
+      --lab-card-bg: #151f31;
+      --lab-border: #2c3950;
+      --lab-border-strong: #3b4b68;
+      --lab-text: rgba(255, 255, 255, 0.92);
+      --lab-text-sub: rgba(255, 255, 255, 0.7);
+      --lab-text-mute: rgba(255, 255, 255, 0.5);
+      --lab-primary: #5b7cfa;
+      --lab-primary-hover: #4c6ef5;
+      --lab-primary-dim: rgba(91, 124, 250, 0.2);
+
+      --page-bg: #0a1222;
+      --page-card-bg: rgba(21, 31, 49, 0.9);
+      --page-card-shadow:
+        0 24px 64px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(99, 130, 255, 0.08),
+        0 0 80px rgba(61, 95, 224, 0.1);
+      --page-input-bg: #111929;
+      --page-border: #2c3950;
+      --page-border-strong: #3b4b68;
+      --page-text: rgba(255, 255, 255, 0.92);
+      --page-text-sub: rgba(255, 255, 255, 0.72);
+      --page-text-mute: rgba(255, 255, 255, 0.5);
+      --page-primary: #5b7cfa;
+      --page-primary-hover: #4c6ef5;
+      --page-primary-dim: rgba(91, 124, 250, 0.2);
+      --page-danger-dim: rgba(239, 68, 68, 0.16);
+      --page-danger-text: #fca5a5;
+      --page-grid-line: rgba(148, 163, 184, 0.055);
+      --page-glow-1: #3b5bdb;
+      --page-glow-2: #0891b2;
+      --page-glow-opacity: 0.22;
+      --page-logo-filter: invert(0.92) hue-rotate(180deg) brightness(1.08)
+        drop-shadow(0 2px 10px rgba(91, 124, 250, 0.25));
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root[data-theme='system'] {
+        --lab-bg: #0e1524;
+        --lab-card-bg: #151f31;
+        --lab-border: #2c3950;
+        --lab-border-strong: #3b4b68;
+        --lab-text: rgba(255, 255, 255, 0.92);
+        --lab-text-sub: rgba(255, 255, 255, 0.7);
+        --lab-text-mute: rgba(255, 255, 255, 0.5);
+        --lab-primary: #5b7cfa;
+        --lab-primary-hover: #4c6ef5;
+        --lab-primary-dim: rgba(91, 124, 250, 0.2);
+
+        --page-bg: #0a1222;
+        --page-card-bg: rgba(21, 31, 49, 0.9);
+        --page-card-shadow:
+          0 24px 64px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(99, 130, 255, 0.08),
+          0 0 80px rgba(61, 95, 224, 0.1);
+        --page-input-bg: #111929;
+        --page-border: #2c3950;
+        --page-border-strong: #3b4b68;
+        --page-text: rgba(255, 255, 255, 0.92);
+        --page-text-sub: rgba(255, 255, 255, 0.72);
+        --page-text-mute: rgba(255, 255, 255, 0.5);
+        --page-primary: #5b7cfa;
+        --page-primary-hover: #4c6ef5;
+        --page-primary-dim: rgba(91, 124, 250, 0.2);
+        --page-danger-dim: rgba(239, 68, 68, 0.16);
+        --page-danger-text: #fca5a5;
+        --page-grid-line: rgba(148, 163, 184, 0.055);
+        --page-glow-1: #3b5bdb;
+        --page-glow-2: #0891b2;
+        --page-glow-opacity: 0.22;
+        --page-logo-filter: invert(0.92) hue-rotate(180deg) brightness(1.08)
+          drop-shadow(0 2px 10px rgba(91, 124, 250, 0.25));
+      }
+    }
+
+    .login-app.is-dark.is-ultra {
+      --lab-bg: #000;
+      --lab-card-bg: #0b0f19;
+      --lab-border: #1e293b;
+      --lab-border-strong: #334155;
+
+      --page-bg: #000;
+      --page-card-bg: rgba(11, 15, 25, 0.94);
+      --page-input-bg: #05080f;
+      --page-border: #1e293b;
+      --page-border-strong: #334155;
+      --page-glow-opacity: 0.18;
+    }
+
+    .login-content {
+      position: relative;
+    }
+
+    .fx-login-wrap {
+      position: relative;
+      display: flex;
+      min-height: 100vh;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      padding: 24px 16px;
+      background: var(--page-bg);
+      color: var(--page-text);
+      font-family:
+        -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB',
+        'Microsoft YaHei', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+      transition: background-color 0.25s ease;
+    }
+
+    .fx-login-wrap::before {
+      position: absolute;
+      z-index: 0;
+      inset: 0;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='800' height='600' viewBox='0 0 800 600'%3E%3Cdefs%3E%3ClinearGradient id='g1' x1='0%25' y1='0%25' x2='100%25' y2='100%25'%3E%3Cstop offset='0%25' style='stop-color:%230891b2;stop-opacity:0.06'/%3E%3Cstop offset='100%25' style='stop-color:%230891b2;stop-opacity:0.02'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M0,300 Q200,200 400,280 T800,250' stroke='%230891b2' stroke-width='1.5' fill='none' opacity='0.08'/%3E%3Cpath d='M0,350 Q200,280 400,320 T800,300' stroke='%230891b2' stroke-width='1' fill='none' opacity='0.05'/%3E%3Cpath d='M0,200 Q300,150 500,220 T800,180' stroke='%230284c7' stroke-width='1' fill='none' opacity='0.04'/%3E%3Ccircle cx='200' cy='150' r='80' fill='url(%23g1)'/%3E%3Ccircle cx='650' cy='450' r='100' fill='url(%23g1)'/%3E%3Ccircle cx='500' cy='100' r='60' fill='url(%23g1)'/%3E%3C/svg%3E");
+      background-position: center;
+      background-repeat: no-repeat;
+      background-size: cover;
+      content: '';
+      pointer-events: none;
+    }
+
+    .fx-login-wrap::after {
+      position: absolute;
+      z-index: 0;
+      inset: 0;
+      background-image:
+        radial-gradient(2px 2px at 20% 30%, rgba(91, 124, 250, 0.22) 100%, transparent),
+        radial-gradient(2px 2px at 40% 70%, rgba(91, 124, 250, 0.14) 100%, transparent),
+        radial-gradient(1.5px 1.5px at 60% 20%, rgba(91, 124, 250, 0.18) 100%, transparent),
+        radial-gradient(2px 2px at 80% 50%, rgba(91, 124, 250, 0.12) 100%, transparent),
+        radial-gradient(1.5px 1.5px at 10% 80%, rgba(91, 124, 250, 0.15) 100%, transparent),
+        radial-gradient(2px 2px at 90% 15%, rgba(91, 124, 250, 0.18) 100%, transparent);
+      content: '';
+      pointer-events: none;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .fx-login-wrap::before,
+      .fx-glow,
+      .fx-login-card {
+        animation: none !important;
+      }
+    }
+
+    .fx-grid-layer {
+      position: absolute;
+      z-index: 0;
+      inset: 0;
+      background-image:
+        linear-gradient(var(--page-grid-line) 1px, transparent 1px),
+        linear-gradient(90deg, var(--page-grid-line) 1px, transparent 1px);
+      background-size: 46px 46px;
+      mask-image: radial-gradient(circle at 50% 42%, #000 0%, transparent 72%);
+      -webkit-mask-image: radial-gradient(circle at 50% 42%, #000 0%, transparent 72%);
+      pointer-events: none;
+    }
+
+    .fx-glow {
+      position: absolute;
+      z-index: 0;
+      border-radius: 50%;
+      background: var(--page-glow-1);
+      filter: blur(100px);
+      opacity: var(--page-glow-opacity);
+      animation: fx-glow-drift 12s ease-in-out infinite alternate;
+      pointer-events: none;
+    }
+
+    .fx-glow-1 {
+      top: -160px;
+      left: -120px;
+      width: 520px;
+      height: 520px;
+    }
+
+    .fx-glow-2 {
+      right: -100px;
+      bottom: -180px;
+      width: 420px;
+      height: 420px;
+      background: var(--page-glow-2);
+      animation-delay: -6s;
+    }
+
+    @keyframes fx-glow-drift {
+      from {
+        transform: translate(0, 0) scale(1);
+      }
+      to {
+        transform: translate(20px, -15px) scale(1.05);
+      }
+    }
+
+    .fx-setting-section {
+      position: fixed;
+      z-index: 10;
+      top: 20px;
+      right: 20px;
+    }
+
+    .fx-setting-btn,
+    .dark .fx-setting-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0;
+      border-radius: 50%;
+      cursor: pointer;
+      font-family: inherit;
+      width: 36px !important;
+      height: 36px !important;
+      border: 1px solid var(--lab-border) !important;
+      background: var(--lab-card-bg) !important;
+      color: var(--lab-text-sub) !important;
+      box-shadow: 0 2px 8px rgba(16, 24, 40, 0.08) !important;
+      transition: all 0.2s ease !important;
+    }
+
+    .fx-setting-btn:hover,
+    .dark .fx-setting-btn:hover {
+      border-color: var(--lab-border-strong) !important;
+      color: var(--lab-primary) !important;
+    }
+
+    .fx-setting-btn:active {
+      transform: scale(0.96);
+    }
+
+    .fx-setting-btn:focus-visible {
+      outline: 2px solid var(--lab-primary-dim);
+      outline-offset: 2px;
+    }
+
+    .fx-popover {
+      position: absolute;
+      top: 44px;
+      right: 0;
+      z-index: 11;
+      width: 244px;
+      padding: 12px;
+      border-radius: 8px;
+      background: #ffffff;
+      color: rgba(0, 0, 0, 0.88);
+      box-shadow:
+        0 6px 16px 0 rgba(0, 0, 0, 0.08), 0 3px 6px -4px rgba(0, 0, 0, 0.12),
+        0 9px 28px 8px rgba(0, 0, 0, 0.05);
+      animation: fx-popover-enter 0.16s cubic-bezier(0.22, 1, 0.36, 1) both;
+      transform-origin: top right;
+    }
+
+    @keyframes fx-popover-enter {
+      from {
+        opacity: 0;
+        transform: translateY(-4px) scale(0.98);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+      }
+    }
+
+    .fx-popover::before {
+      position: absolute;
+      top: -5px;
+      right: 12px;
+      width: 10px;
+      height: 10px;
+      background: inherit;
+      box-shadow: -1px -1px 2px rgba(0, 0, 0, 0.04);
+      content: '';
+      transform: rotate(45deg);
+    }
+
+    .login-app.is-dark .fx-popover {
+      background: #2d2f37;
+      color: rgba(255, 255, 255, 0.85);
+      box-shadow:
+        0 6px 16px 0 rgba(0, 0, 0, 0.32), 0 3px 6px -4px rgba(0, 0, 0, 0.48),
+        0 9px 28px 8px rgba(0, 0, 0, 0.2);
+    }
+
+    .fx-popover-title {
+      margin-bottom: 8px;
+      color: inherit;
+      font-size: 14px;
+      font-weight: 600;
+      line-height: 1.5;
+    }
+
+    .fx-settings-content {
+      display: flex;
+      width: 220px;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .fx-theme-action {
+      display: flex;
+      width: 100%;
+      height: 32px;
+      align-items: center;
+      justify-content: flex-start;
+      gap: 8px;
+      padding: 0 8px;
+      border: 0;
+      border-radius: 6px;
+      background: transparent;
+      color: var(--lab-text-sub);
+      font-family: inherit;
+      font-size: 14px;
+      cursor: pointer;
+      transition: background-color 0.2s ease;
+    }
+
+    .fx-theme-action:hover {
+      background: rgba(0, 0, 0, 0.04);
+    }
+
+    .login-app.is-dark .fx-theme-action:hover {
+      background: rgba(255, 255, 255, 0.08);
+    }
+
+    .fx-theme-action:focus-visible {
+      outline: 2px solid var(--page-primary-dim);
+      outline-offset: 1px;
+    }
+
+    .fx-theme-action svg {
+      flex: none;
+    }
+
+    .fx-theme-value {
+      margin-left: auto;
+      color: var(--lab-text-mute);
+      font-size: 12px;
+    }
+
+    .fx-language-label {
+      color: var(--lab-text-mute);
+      font-size: 12px;
+    }
+
+    .fx-select-wrap {
+      position: relative;
+    }
+
+    .fx-select-wrap::after {
+      position: absolute;
+      top: 50%;
+      right: 12px;
+      width: 6px;
+      height: 6px;
+      border-right: 1.5px solid var(--page-text-mute);
+      border-bottom: 1.5px solid var(--page-text-mute);
+      content: '';
+      pointer-events: none;
+      transform: translateY(-70%) rotate(45deg);
+    }
+
+    .fx-language-select {
+      width: 100%;
+      height: 32px;
+      padding: 0 28px 0 11px;
+      border: 1px solid var(--page-border);
+      border-radius: 6px;
+      background: var(--page-input-bg);
+      color: var(--page-text);
+      font-family: inherit;
+      font-size: 13px;
+      line-height: 32px;
+      appearance: none;
+      -webkit-appearance: none;
+      cursor: pointer;
+      outline: none;
+      transition:
+        border-color 0.2s ease,
+        box-shadow 0.2s ease;
+    }
+
+    .fx-language-select:hover {
+      border-color: var(--page-border-strong);
+    }
+
+    .fx-language-select:focus {
+      border-color: var(--page-primary);
+      box-shadow: 0 0 0 2px var(--page-primary-dim);
+    }
+
+    .fx-language-select option {
+      background: #ffffff;
+      color: #1a2332;
+    }
+
+    .login-app.is-dark .fx-language-select option {
+      background: #151f31;
+      color: rgba(255, 255, 255, 0.92);
+    }
+
+    .fx-login-card {
+      position: relative;
+      z-index: 1;
+      width: min(420px, calc(100vw - 32px));
+      padding: 40px 40px 32px;
+      border: 1px solid var(--page-border-strong);
+      border-radius: 20px;
+      background: var(--page-card-bg);
+      box-shadow: var(--page-card-shadow);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      animation: fx-card-enter 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
+      transition:
+        background-color 0.25s ease,
+        border-color 0.25s ease,
+        box-shadow 0.25s ease;
+    }
+
+    @keyframes fx-card-enter {
+      from {
+        opacity: 0;
+        transform: translateY(16px) scale(0.98);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+      }
+    }
+
+    .fx-brand {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+    }
+
+    .fx-brand-mark {
+      position: relative;
+      display: flex;
+      width: 60px;
+      height: 60px;
+      flex: none;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      border-radius: 15px;
+    }
+
+    .fx-brand-mark::after {
+      position: absolute;
+      top: -50%;
+      left: -50%;
+      width: 200%;
+      height: 200%;
+      background: linear-gradient(
+        135deg,
+        transparent 40%,
+        rgba(255, 255, 255, 0.18) 50%,
+        transparent 60%
+      );
+      content: '';
+      animation: fx-shine 3s ease-in-out infinite;
+      pointer-events: none;
+    }
+
+    @keyframes fx-shine {
+      0%,
+      100% {
+        transform: translateX(-100%);
+      }
+      50% {
+        transform: translateX(100%);
+      }
+    }
+
+    .fx-app-logo {
+      display: block;
+      width: 100%;
+      height: 100%;
+      max-width: 52px;
+      max-height: 52px;
+      border-radius: 20%;
+      object-fit: contain;
+      filter: var(--page-logo-filter);
+      transition: filter 0.25s ease;
+    }
+
+    .fx-brand-titles h1 {
+      margin: 0;
+      color: var(--page-text);
+      font-family: var(--lab-display);
+      font-size: 21px;
+      font-weight: 700;
+      letter-spacing: 0.5px;
+      line-height: 1.2;
+    }
+
+    .fx-accent {
+      color: var(--page-primary);
+    }
+
+    .fx-brand-titles p {
+      margin: 6px 0 0;
+      color: var(--page-text-mute);
+      font-size: 12.5px;
+      letter-spacing: 0.4px;
+    }
+
+    .fx-divider {
+      height: 1px;
+      margin: 26px 0 24px;
+      background: linear-gradient(
+        90deg,
+        transparent,
+        var(--page-border-strong) 22%,
+        var(--page-border-strong) 78%,
+        transparent
+      );
+    }
+
+    .fx-mode-tip {
+      min-height: 19px;
+      margin: -6px 0 16px;
+      color: var(--page-text-mute);
+      font-size: 12.5px;
+      line-height: 1.5;
+      letter-spacing: 0.2px;
+      text-align: center;
+    }
+
+    .fx-mode-tip:empty {
+      display: none;
+    }
+
+    .login-form .fx-form-item {
+      margin-bottom: 18px;
+    }
+
+    .login-form .fx-form-label,
+    .fx-form-label {
+      display: block;
+      padding-bottom: 6px;
+      color: var(--page-text-sub) !important;
+      font-size: 12px;
+      font-weight: 500;
+      letter-spacing: 0.3px;
+      line-height: 1.4;
+    }
+
+    .login-form .fx-input-affix {
+      display: flex;
+      align-items: center;
+      height: 42px;
+      padding: 0 11px !important;
+      border: 1px solid var(--page-border) !important;
+      border-radius: 12px !important;
+      background: var(--page-input-bg) !important;
+      box-shadow: none !important;
+      transition: all 0.25s ease !important;
+    }
+
+    .login-form .fx-input-affix:hover {
+      border-color: var(--page-border-strong) !important;
+      background: var(--page-input-bg) !important;
+    }
+
+    .login-form .fx-input-affix:focus-within {
+      border-color: var(--page-primary) !important;
+      background: var(--page-input-bg) !important;
+      box-shadow: 0 0 0 3px var(--page-primary-dim) !important;
+    }
+
+    .login-form .fx-input {
+      flex: 1 1 auto;
+      min-width: 0;
+      height: 100% !important;
+      padding: 0 !important;
+      border: 0 !important;
+      border-radius: 0 !important;
+      background: transparent !important;
+      color: var(--page-text) !important;
+      caret-color: var(--page-primary);
+      font-family: inherit;
+      font-size: 14px !important;
+      line-height: normal;
+      box-shadow: none !important;
+      outline: none !important;
+      transition: none !important;
+    }
+
+    .login-form .fx-input:hover,
+    .login-form .fx-input:focus {
+      border: 0 !important;
+      background: transparent !important;
+      box-shadow: none !important;
+    }
+
+    .login-form .fx-input::placeholder {
+      color: var(--page-text-mute) !important;
+      font-size: 13px;
+    }
+
+    .login-form .fx-input-prefix,
+    .login-form .fx-input-suffix {
+      position: static;
+      display: inline-flex;
+      align-items: center;
+      flex: 0 0 auto;
+      z-index: auto;
+      color: var(--page-text-mute) !important;
+    }
+
+    .login-form .fx-input-prefix {
+      margin-inline-end: 8px;
+      transition: color 0.2s ease;
+    }
+
+    .login-form .fx-input-suffix {
+      margin-inline-start: 8px;
+      transition: color 0.2s ease;
+    }
+
+    .login-form .fx-input-prefix svg,
+    .login-form .fx-input-suffix svg {
+      display: block;
+      color: var(--page-text-mute) !important;
+      font-size: 14px;
+      transition: color 0.2s ease;
+    }
+
+    .login-form .fx-input-affix:focus-within .fx-input-prefix,
+    .login-form .fx-input-affix:focus-within .fx-input-prefix svg,
+    .login-form .fx-input-affix:focus-within .fx-input-suffix svg {
+      color: var(--page-primary) !important;
+    }
+
+    .login-form .fx-input-suffix {
+      padding: 0;
+      border: 0;
+      background: transparent;
+      cursor: pointer;
+      font: inherit;
+      transition: color 0.2s ease;
+    }
+
+    .login-form .fx-input-suffix:hover,
+    .login-form .fx-input-suffix:hover svg {
+      color: var(--page-text-sub) !important;
+    }
+
+    .login-form .fx-input-suffix:focus-visible {
+      outline: 2px solid var(--page-primary-dim);
+      outline-offset: 2px;
+      border-radius: 4px;
+    }
+
+    .login-form input.fx-input:-webkit-autofill,
+    .login-form input.fx-input:-webkit-autofill:hover,
+    .login-form input.fx-input:-webkit-autofill:focus {
+      -webkit-text-fill-color: var(--page-text) !important;
+      -webkit-box-shadow: 0 0 0 1000px var(--page-input-bg) inset !important;
+      box-shadow: 0 0 0 1000px var(--page-input-bg) inset !important;
+      transition:
+        background-color 9999s ease-in-out 0s,
+        color 9999s ease-in-out 0s;
+    }
+
+    /* 机器人校验（altcha 按钮 / turnstile 容器）：与输入框同款描边圆角 */
+    panel-captcha {
+      display: block;
+      margin-bottom: 18px;
+    }
+
+    .fx-captcha {
+      display: flex;
+      width: 100%;
+      height: 42px;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 0 12px;
+      border: 1px solid var(--page-border);
+      border-radius: 12px;
+      background: var(--page-input-bg);
+      color: var(--page-text-sub);
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.25s ease;
+    }
+
+    .fx-captcha:hover {
+      border-color: var(--page-border-strong);
+    }
+
+    .fx-captcha:focus-visible {
+      border-color: var(--page-primary);
+      box-shadow: 0 0 0 3px var(--page-primary-dim);
+      outline: none;
+    }
+
+    .fx-captcha-verifying {
+      color: var(--page-text-mute);
+      cursor: progress;
+    }
+
+    .fx-captcha-verified {
+      border-color: rgba(34, 197, 94, 0.45);
+      background: rgba(34, 197, 94, 0.06);
+      color: #15803d;
+      cursor: default;
+    }
+
+    .login-app.is-dark .fx-captcha-verified {
+      border-color: rgba(74, 222, 128, 0.35);
+      background: rgba(74, 222, 128, 0.08);
+      color: #86efac;
+    }
+
+    .fx-captcha-error {
+      border-color: rgba(220, 38, 38, 0.4);
+      background: var(--page-danger-dim);
+      color: var(--page-danger-text);
+    }
+
+    .fx-captcha-spinner {
+      width: 13px;
+      height: 13px;
+      flex: none;
+      border: 2px solid currentColor;
+      border-right-color: transparent;
+      border-radius: 50%;
+      animation: fx-spin 0.8s linear infinite;
+    }
+
+    @keyframes fx-spin {
+      to {
+        transform: rotate(360deg);
+      }
+    }
+
+    .fx-captcha-error-mark {
+      display: inline-flex;
+      width: 14px;
+      height: 14px;
+      flex: none;
+      align-items: center;
+      justify-content: center;
+      border-radius: 50%;
+      background: var(--page-danger-text);
+      color: var(--page-bg);
+      font-size: 10px;
+      font-weight: 700;
+      line-height: 1;
+    }
+
+    .fx-captcha-dot {
+      display: inline-block;
+      width: 14px;
+      height: 14px;
+      flex: none;
+      border: 1.5px solid var(--page-border-strong);
+      border-radius: 4px;
+    }
+
+    .fx-turnstile {
+      display: flex;
+      width: 100%;
+      justify-content: center;
+    }
+
+    .fx-login-alert {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      margin-bottom: 16px !important;
+      padding: 8px 12px;
+      border: 1px solid rgba(220, 38, 38, 0.25) !important;
+      border-radius: 10px !important;
+      background: var(--page-danger-dim) !important;
+      color: var(--page-danger-text) !important;
+      font-size: 13px;
+      line-height: 1.5;
+      white-space: pre-wrap;
+      animation: fx-alert-in 0.2s ease both;
+    }
+
+    @keyframes fx-alert-in {
+      from {
+        opacity: 0;
+        transform: translateY(-4px);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+
+    .fx-login-alert:empty {
+      display: none;
+    }
+
+    .fx-login-alert::before {
+      display: inline-flex;
+      width: 15px;
+      height: 15px;
+      flex: none;
+      align-items: center;
+      justify-content: center;
+      margin-top: 2px;
+      border-radius: 50%;
+      background: var(--page-danger-text);
+      color: var(--page-bg);
+      content: '!';
+      font-size: 10px;
+      font-weight: 700;
+      line-height: 1;
+    }
+
+    .submit-row {
+      margin-bottom: 0 !important;
+    }
+
+    .fx-login-btn,
+    .dark .fx-login-btn {
+      display: block;
+      width: 100%;
+      height: 46px !important;
+      margin-top: 6px;
+      padding: 0 15px;
+      border: 1px solid var(--page-primary) !important;
+      border-color: var(--page-primary) !important;
+      border-radius: 12px !important;
+      background: var(--page-primary) !important;
+      color: #fff !important;
+      font-family: inherit;
+      font-size: 14px !important;
+      font-weight: 600 !important;
+      letter-spacing: 3px;
+      cursor: pointer;
+      box-shadow: 0 2px 8px rgba(61, 95, 224, 0.22) !important;
+      transition: all 0.25s cubic-bezier(0.22, 1, 0.36, 1) !important;
+    }
+
+    .fx-login-btn:hover,
+    .fx-login-btn:focus,
+    .dark .fx-login-btn:hover,
+    .dark .fx-login-btn:focus {
+      border-color: var(--page-primary-hover) !important;
+      background: var(--page-primary-hover) !important;
+      color: #fff !important;
+      transform: translateY(-1px);
+      box-shadow: 0 6px 20px rgba(61, 95, 224, 0.35) !important;
+    }
+
+    .fx-login-btn:active,
+    .dark .fx-login-btn:active {
+      transform: translateY(0);
+    }
+
+    .fx-login-btn:disabled,
+    .fx-login-btn:disabled:hover,
+    .fx-login-btn:disabled:focus {
+      border-color: var(--page-primary) !important;
+      background: var(--page-primary) !important;
+      color: #fff !important;
+      box-shadow: 0 2px 8px rgba(61, 95, 224, 0.22) !important;
+      opacity: 0.78;
+      cursor: progress;
+      transform: none;
+    }
+
+    .fx-oauth-section {
+      margin-top: 20px;
+    }
+
+    .fx-oauth-divider {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 14px;
+      color: var(--page-text-mute);
+      font-size: 12px;
+    }
+
+    .fx-oauth-divider::before,
+    .fx-oauth-divider::after {
+      height: 1px;
+      flex: 1;
+      background: var(--page-border);
+      content: '';
+    }
+
+    .fx-oauth-buttons {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .fx-oauth-btn {
+      display: flex;
+      width: 100%;
+      height: 42px;
+      align-items: center;
+      justify-content: center;
+      gap: 9px;
+      padding: 0 12px;
+      border: 1px solid var(--page-border);
+      border-radius: 12px;
+      background: var(--page-input-bg);
+      color: var(--page-text);
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.25s ease;
+    }
+
+    .fx-oauth-btn:hover {
+      border-color: var(--page-border-strong);
+    }
+
+    .fx-oauth-btn:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+
+    .fx-oauth-btn svg {
+      flex: none;
+    }
+
+    .fx-spin-box {
+      display: flex;
+      justify-content: center;
+      padding: 36px 0;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .fx-glow,
+      .fx-brand-mark::after,
+      .fx-login-card,
+      .fx-popover,
+      .fx-login-alert {
+        animation: none !important;
+      }
+    }
+
+    @media (max-width: 480px) {
+      .fx-login-wrap {
+        padding: 20px 12px;
+      }
+
+      .fx-login-card {
+        padding: 30px 24px 26px;
+        border-radius: 18px;
+      }
+
+      .fx-brand {
+        gap: 13px;
+      }
+
+      .fx-brand-mark {
+        width: 52px;
+        height: 52px;
+        border-radius: 13px;
+      }
+
+      .fx-app-logo {
+        max-width: 46px;
+        max-height: 46px;
+      }
+
+      .fx-brand-titles h1 {
+        font-size: 19px;
+      }
+
+      .fx-brand-titles p {
+        font-size: 12px;
+      }
+
+      .fx-divider {
+        margin: 22px 0 20px;
+      }
+
+      .fx-setting-section {
+        top: 14px;
+        right: 14px;
+      }
+
+      .fx-popover {
+        right: -2px;
+        width: min(244px, calc(100vw - 28px));
+      }
+
+      .fx-settings-content {
+        width: auto;
+      }
+    }
+
+    /* 桌面端：标题栏（.has-titlebar 由 desktop-titlebar.tsx 注入）占 32px，页面在
+       其下方滚动；设置按钮下移避开标题栏，其余视觉与网页版保持一致。 */
+    body.has-titlebar {
+      display: flex;
+      height: 100vh !important;
+      flex-direction: column;
+      overflow: hidden !important;
+    }
+
+    body.has-titlebar #login-app {
+      height: calc(100vh - var(--titlebar-h, 32px));
+      flex: 1 1 auto;
+      min-height: 0;
+      overflow-x: hidden;
+      overflow-y: auto;
+    }
+
+    body.has-titlebar .login-app,
+    body.has-titlebar .fx-login-wrap {
+      min-height: 100%;
+    }
+
+    body.has-titlebar .fx-setting-section {
+      top: calc(var(--titlebar-h, 32px) + 20px);
+    }
+
+  </style>
+  <!-- 多语言运行时（词典已在上面 head 的引导脚本里同步注入）：排在所有 css 之后，
+       且早于 body 末尾的 islands/login.js 与 panel-captcha.js。 -->
+  <script src="i18n.js"></script>
+  <script src="native-locale.js"></script>
+</head>
+<body>
+  <!-- 整页界面由 React 岛渲染（ui-islands/src/islands/login-page.tsx，由
+       islands/login.js 单独打包；岛直接渲染卡片本身，不在这里写静态骨架）。
+       这个 <script> 必须排在 #login-app 之后、且不能加 defer/async：下面那段登录脚本
+       要同步拿到岛渲染出来的 #username / #password / #submit / #error / #mode-tip。 -->
+  <div id="login-app"></div>
+  <script src="islands/login.js"></script>
+
+  <!-- 机器人校验组件（自定义元素定义，协议见 server::altcha 与文件头注释）。
+       必须排在下面那段内联脚本之前：脚本挂在元素上的 verified/expired 监听、
+       以及提交失败时的 reset() 都要求元素已经升级完成。 -->
+  <script src="panel-captcha.js"></script>
+  <script>
+    (function () {
+      'use strict';
+      // 桌面远端模式由 React 登录岛（RemoteLoginPage）完整接管，不走下面的本机/网页内联脚本。
+      if (window.workbuddyDesktop && window.workbuddyDesktop.target) return;
+      var $ = function (id) { return document.getElementById(id); };
+      var tip = $('mode-tip');
+      var errorEl = $('error');
+      var button = $('submit');
+      var t = function (key, params) { return window.wbI18n ? window.wbI18n.t(key, params) : key; };
+      var isSetup = false;
+
+      // ── 面板双令牌（huzfapi.panelAuth，与 web_shim 的 PANEL_AUTH 段同键）──
+      // 「宿主中转」入口（fnOS docker 管理页这类面板跳板）会把 HttpOnly cookie
+      // 掐掉：登录 POST 能到、Set-Cookie 回不来，面板会话只能靠请求头。登录页
+      // 本身不走 web_shim，这里备一份同键的存取。
+      var PANEL_AUTH = 'huzfapi.panelAuth';
+      function readPanelToken(kind) {
+        try {
+          var auth = JSON.parse(localStorage.getItem(PANEL_AUTH) || 'null');
+          var value = auth && auth[kind];
+          return typeof value === 'string' && value ? value : '';
+        } catch (e) { return ''; }
+      }
+      function storePanelTokens(access, refresh, expiresIn) {
+        try {
+          // `expiresAt` 让面板页一加载就知道什么时候该主动续期（见 web_shim 的
+          // `ensureFreshSession`）—— 不带它的话，登录后第一次过期仍要等一条
+          // 401 才发现。服务端恒定下发 expiresIn（直连 cookie 模式也有）。
+          var seconds = Number(expiresIn);
+          var expiresAt = isFinite(seconds) && seconds > 0
+            ? Date.now() + seconds * 1000
+            : 0;
+          localStorage.setItem(PANEL_AUTH, JSON.stringify({
+            access: access, refresh: refresh, expiresAt: expiresAt,
+          }));
+        } catch (e) { /* 隐私模式等：存不了就只能依赖 cookie */ }
+      }
+
+      // ── 桌面形态（Tauri 壳内）──────────────────────────────────
+      // 桌面窗口的页面源是 `tauri://localhost`，网关在 `127.0.0.1:{port}` ——
+      // 跨源，登录响应的 HttpOnly cookie 到不了网关，cookie 通道在这里**必然**
+      // 不可用。所以桌面形态固定走「令牌进响应体 + 交给壳保管」这条通道：
+      // 登录成功后 `panelSessionStore` 把令牌加密写进桌面设置，壳之后每个管理
+      // 请求自动带 `x-panel-token` 头（见 panel_session）。
+      // 定义**必须**在 headerMode 之前：下面的探测在桌面形态下整段跳过。
+      var desktop = window.workbuddyDesktop && window.workbuddyDesktop.platform !== 'web'
+        ? window.workbuddyDesktop
+        : null;
+
+      var gatewayReady = desktop && typeof desktop.waitForBackend === 'function'
+        ? desktop.waitForBackend().then(function (state) {
+          if (!state || !Number.isInteger(state.port) || state.port < 1 || state.port > 65535) throw new Error('gateway');
+          return 'http://127.0.0.1:' + state.port;
+        }) : Promise.resolve('');
+      function emitNetStatus(ok, reason) {
+        try {
+          window.dispatchEvent(new CustomEvent('wb:network-status', {
+            detail: { ok: ok === true, reason: reason || '' },
+          }));
+        } catch (e) {}
+      }
+      function panelFetch(path, options) {
+        return gatewayReady.then(function (base) {
+          return fetch(base + path, options).then(function (resp) {
+            if (resp.status === 502 || resp.status === 503 || resp.status === 504) {
+              return resp.clone().text().then(function (txt) {
+                var isJson = false;
+                try { JSON.parse(txt); isJson = true; } catch (e) {}
+                emitNetStatus(isJson, isJson ? '' : 'HTTP ' + resp.status);
+                return resp;
+              });
+            }
+            emitNetStatus(true);
+            return resp;
+          }, function (err) {
+            if (!options || !options.signal || !options.signal.aborted) {
+              emitNetStatus(false, err && err.message ? err.message : '');
+            }
+            throw err;
+          });
+        }, function (err) {
+          emitNetStatus(false, err && err.message ? err.message : '');
+          throw err;
+        });
+      }
+
+      // fnOS docker 管理页这类宿主中转入口会把 Set-Cookie/Cookie 掐掉。
+      // 服务端种**两枚**探针 cookie（`/api/panel/cookie-probe` 连打
+      // 两发，第二发两枚都读得回 = roundtrip:true）。探测通过 → 纯 cookie
+      // 会话：登录请求不带任何标记，响应体没有令牌（与直连旧行为一致，
+      // JS 读不到任何令牌）；失败 → 登录请求带 x-panel-auth-mode: body，
+      // 令牌才进响应体，存 localStorage 走头部回退。探测测的是本环境的
+      // 真实传输，不猜代理行为 —— 哪天中转把 cookie 修好了会自动回归。
+      // 为什么必须是**两枚**：登录响应下发两条 Set-Cookie（access + refresh），
+      // 探针要和它同形才预测得了。单枚探针在那台中转上是**通过**的（值比对
+      // 对得上），登录却弹回 —— 它把两条拼成一条逗号分隔的，`Path=/` 因此
+      // 降级成一个名叫 `path` 的 cookie（回带名单里 path|domain|max-age|
+      // expires|session|version 那几项就是碎片），新会话没按 `/` 存进罐子。
+      var headerMode = !!desktop;
+      // 探针改**值比对**：cookie 按主机算、不分端口 —— 从 fnOS（:5666）中转
+      // 进来时，浏览器会把直连 :3065 时存下的**旧探针**一起带上；只判「有没
+      // 有」会被它骗成「通道完好」（实测弹回登录页）。所以第一发记住服务端
+      // 刚发的值，第二发用 ?expect= / ?expect-b= 让服务端比对 —— 旧探针的值
+      // 对不上才算不通。两发都用 POST：与登录同动词，防中转按方法区别对待 Set-Cookie。
+      var probeDone = desktop
+        ? Promise.resolve()
+        : panelFetch('/api/panel/cookie-probe?step=1', { method: 'POST', cache: 'no-store' })
+        .then(function (resp) { return resp.json(); })
+        .then(function (payload) {
+          var data = payload && payload.data;
+          var issued = data && data.token;
+          var issuedB = data && data.tokenB;
+          // 少一枚就按不通处理：服务端只发两枚，缺一枚说明响应被动过（或页面
+          // 是旧版缓存），这种环境下不敢把会话全押在 cookie 上
+          if (!issued || !issuedB) return { roundtrip: false };
+          return panelFetch('/api/panel/cookie-probe?step=2'
+            + '&expect=' + encodeURIComponent(issued)
+            + '&expect-b=' + encodeURIComponent(issuedB),
+            { method: 'POST', cache: 'no-store' }).then(function (resp) { return resp.json(); });
+        })
+        .then(function (payload) {
+          var data = payload && payload.data;
+          headerMode = !!(data && !data.roundtrip);
+        })
+        .catch(function () { headerMode = true; }); // 探测都发不出去：按中转处理，保登录可用
+
+      // 已登录（access 会话有效）→ 直接进面板；401 → 留在本页。
+      // 手里存有令牌就带上：中转环境 cookie 缺席，服务端靠这个头认会话。
+      //
+      // 跳转带 `from=login`：服务端在 `/` 上会拦「会话无效的导航」并送回本页
+      // （见 server::http::panel_boot_redirect）。而中转环境里会话只存在于
+      // localStorage 的 `x-panel-token` 头，**顶层导航带不了自定义头** ——
+      // 不带这个标记的话，登录成功后的这一跳会被判成未登录、又弹回本页，
+      // 本页再判「已登录」跳回 `/`，形成无限循环。
+      // ── 登录成功后回哪一页 ──────────────────────────────────
+      // 手机端（`/m`）被踢回登录页时会带 `?next=/m`：它要回的是手机面板，
+      // 不是桌面面板。白名单校验，只认 `/` 与 `/m` 两个站内路径 ——
+      // 拿 `next` 做开放重定向是登录页最典型的漏洞，这里不给自己留口子。
+      function postLoginTarget() {
+        var next = '';
+        try { next = new URLSearchParams(window.location.search).get('next') || ''; } catch (e) { /* 老浏览器 */ }
+        if (next === '/m') return '/m?from=login';
+        // 桌面壳内：回到应用自己的界面（tauri://localhost/index.html）
+        if (desktop) return '/index.html';
+        return '/?from=login';
+      }
+
+      // 已登录探测：先检查 OAuth 回调参数，再探桌面壳 / 会话。
+      var oauthSection = $('oauth-section');
+      var oauthGoogleBtn = $('oauth-google');
+      var oauthGithubBtn = $('oauth-github');
+      var oauthOidcBtn = $('oauth-oidc');
+      var oauthOidcLabel = $('oauth-oidc-label');
+      var oauthBusy = false;
+      function setOauthDisabled(disabled) {
+        if (oauthGoogleBtn) oauthGoogleBtn.disabled = disabled;
+        if (oauthGithubBtn) oauthGithubBtn.disabled = disabled;
+        if (oauthOidcBtn) oauthOidcBtn.disabled = disabled;
+      }
+
+      function completeLoginSuccess(data) {
+        var hasTokens = data && typeof data.accessToken === 'string' && data.accessToken
+          && typeof data.refreshToken === 'string' && data.refreshToken;
+        if (headerMode && hasTokens) {
+          storePanelTokens(data.accessToken, data.refreshToken, data.expiresIn);
+          if (desktop && typeof desktop.panelSessionStore === 'function') {
+            desktop.panelSessionStore(data.accessToken, data.refreshToken, data.expiresIn)
+              .catch(function () {});
+          }
+        } else if (data && Number(data.expiresIn) > 0) {
+          try {
+            localStorage.setItem(PANEL_AUTH, JSON.stringify({
+              expiresAt: Date.now() + Number(data.expiresIn) * 1000,
+            }));
+          } catch (e) {}
+        }
+        window.location.href = postLoginTarget();
+      }
+
+      var initialParams = (function () {
+        try { return new URLSearchParams(window.location.search); } catch (e) { return null; }
+      })();
+      var callbackTicket = initialParams ? (initialParams.get('oauth_ticket') || '') : '';
+      var callbackError = initialParams ? (initialParams.get('oauth_error') || '') : '';
+      if (initialParams && (callbackTicket || callbackError)) {
+        try {
+          initialParams.delete('oauth_ticket');
+          initialParams.delete('oauth_error');
+          var cleaned = initialParams.toString();
+          window.history.replaceState(null, '', window.location.pathname + (cleaned ? '?' + cleaned : ''));
+        } catch (e) {}
+      }
+
+      if (callbackError) {
+        errorEl.textContent = callbackError;
+      }
+
+      (function () {
+        if (callbackTicket) {
+          Promise.all([probeDone, gatewayReady]).then(function () {
+            return panelFetch('/api/panel/oauth/exchange', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ ticket: callbackTicket }),
+            }).then(function (resp) {
+              return resp.json().then(function (payload) { return { ok: resp.ok, payload: payload }; });
+            });
+          }).then(function (res) {
+            if (res.ok && res.payload && res.payload.data) {
+              completeLoginSuccess(res.payload.data);
+            } else {
+              var msg = res.payload && res.payload.error;
+              if (msg && typeof msg === 'object') msg = msg.message;
+              errorEl.textContent = msg || t('第三方登录票据校验失败，请重试');
+            }
+          }).catch(function () {
+            errorEl.textContent = t('无法连接网关完成登录验证');
+          });
+          return;
+        }
+        if (desktop && typeof desktop.panelSessionStatus === 'function') {
+          desktop.panelSessionStatus().then(function (state) {
+            if (state && state.authenticated) window.location.href = postLoginTarget();
+          }).catch(function () { /* 未登录，留在本页 */ });
+          return;
+        }
+        var headers = {};
+        var token = readPanelToken('access');
+        if (token) {
+          headers['x-panel-token'] = token;
+          // Authorization 是标准头：连自定义请求头都剥的中转也会放它过去
+          headers['Authorization'] = 'Bearer ' + token;
+        }
+        panelFetch('/api/session', { headers: headers }).then(function (resp) {
+          if (resp.ok) window.location.href = postLoginTarget();
+        }).catch(function () { /* 未登录，留在本页 */ });
+      })();
+
+      // 校验方式由状态接口给出；失败后换取新令牌，不能把领题失败当作关闭。
+      var captchaPayload = null;
+      var captchaRequired = true; // 探测完成前先按「需要验证」保守处理
+      var widget = document.getElementById('captcha');
+
+      widget.addEventListener('verified', function (event) {
+        captchaPayload = (event.detail && event.detail.payload) || null;
+      });
+      widget.addEventListener('expired', function () {
+        captchaPayload = null;
+      });
+      widget.addEventListener('disabled', function () {
+        captchaRequired = false;
+        captchaPayload = null;
+        widget.style.display = 'none';
+      });
+
+      var statusKnown = false;
+      function loadPanelStatus() {
+        return Promise.all([
+          panelFetch('/api/panel/status', { cache: 'no-store' }).then(function (response) {
+            if (!response.ok) throw new Error('status');
+            return response.json();
+          }),
+          gatewayReady,
+        ]).then(function (result) {
+          var data = result[0] && result[0].data;
+          if (!data || typeof data.registered !== 'boolean') throw new Error('status');
+          isSetup = !data.registered;
+          tip.textContent = isSetup
+            ? t('首次使用：创建一个管理员账号，用于登录此面板')
+            : '';
+          button.textContent = isSetup ? t('创建账号并进入面板') : t('登录');
+          var passwordEl = $('password');
+          if (passwordEl) {
+            passwordEl.setAttribute('autocomplete', isSetup ? 'new-password' : 'current-password');
+            if (isSetup) passwordEl.placeholder = t('设置密码（至少 8 位）');
+          }
+          captchaRequired = data.captchaEnabled !== false;
+          widget.style.display = captchaRequired ? '' : 'none';
+          if (data.captchaError) {
+            errorEl.textContent = data.captchaError;
+            widget.setState('error');
+            return;
+          }
+          if (data.captchaProvider && data.captchaProvider !== 'altcha' && data.captchaProvider !== 'turnstile') throw new Error('provider');
+          widget.configure({
+            captchaEnabled: captchaRequired,
+            captchaProvider: data.captchaProvider || 'altcha',
+            turnstileSiteKey: data.turnstileSiteKey,
+            gatewayBase: result[1],
+          });
+          var oauth = data.oauth || {};
+          if (!isSetup && oauthSection && (oauth.google || oauth.github || oauth.oidc)) {
+            oauthSection.style.display = '';
+            if (oauthGoogleBtn) oauthGoogleBtn.style.display = oauth.google ? '' : 'none';
+            if (oauthGithubBtn) oauthGithubBtn.style.display = oauth.github ? '' : 'none';
+            if (oauthOidcBtn) {
+              oauthOidcBtn.style.display = oauth.oidc ? '' : 'none';
+              if (oauthOidcLabel) {
+                var oidcName = (typeof oauth.oidcName === 'string' && oauth.oidcName.trim()) ? oauth.oidcName.trim() : '';
+                oauthOidcLabel.textContent = oidcName && oidcName !== 'OIDC'
+                  ? (window.wbI18n ? window.wbI18n.t('使用 {name} 登录', { name: oidcName }) : ('使用 ' + oidcName + ' 登录'))
+                  : t('使用 OIDC 账号登录');
+              }
+            }
+          }
+          statusKnown = true;
+        }).catch(function () {
+          tip.textContent = t('无法读取登录验证设置，请刷新页面重试');
+          widget.setState('error');
+        });
+      }
+      var statusReady = loadPanelStatus();
+      window.addEventListener('wb:backend-reconnected', function () {
+        if (!statusKnown) {
+          statusReady = loadPanelStatus();
+        }
+      });
+
+      async function doSubmit(username, password) {
+        if (button.disabled) return;
+        button.disabled = true;
+        await Promise.all([probeDone, statusReady]);
+        if (!statusKnown || (captchaRequired && !captchaPayload)) {
+          errorEl.textContent = !statusKnown ? t('无法读取登录验证设置，请刷新页面重试') : t('请完成人机验证后重试');
+          button.disabled = false;
+          return;
+        }
+        errorEl.textContent = '';
+        var body = { username: username, password: password };
+        if (captchaPayload) body.captcha = captchaPayload;
+        var headers = { 'Content-Type': 'application/json' };
+        // 标记走两条通道：自定义头 + URL 参数 —— 有的中转剥自定义请求头，
+        // query 剥不掉（登录请求能到服务器，query 就完整）
+        var markerUrl = headerMode ? '?auth-mode=body' : '';
+        if (headerMode) headers['x-panel-auth-mode'] = 'body';
+        panelFetch((isSetup ? '/api/panel/setup' : '/api/panel/login') + markerUrl, {
+          method: 'POST',
+          headers: headers,
+          body: JSON.stringify(body),
+        }).then(function (resp) {
+          return resp.json().then(function (payload) { return { ok: resp.ok, payload: payload }; });
+        }).then(function (result) {
+          if (result.ok) {
+            // 响应体里有没有令牌由服务端按我们的标记决定：中转模式才有。
+            // 有就先存进 localStorage 再跳面板（面板与登录页同源，读得到
+            // 同一份）；纯 cookie 模式下 body 里没有令牌，这里不落任何东西，
+            // 会话只存在于 HttpOnly cookie。
+            var data = result.payload && result.payload.data;
+            var hasTokens = data && typeof data.accessToken === 'string' && data.accessToken
+              && typeof data.refreshToken === 'string' && data.refreshToken;
+            if (hasTokens) {
+              storePanelTokens(data.accessToken, data.refreshToken, data.expiresIn);
+              // 桌面形态：令牌同时交给壳（加密落盘），之后每个管理请求由壳自动
+              // 带上 —— 浏览器 localStorage 在 tauri:// 下也读得到，但壳重启后
+              // 只有它自己存的那份还在（见 panel_session）。
+              if (desktop && typeof desktop.panelSessionStore === 'function') {
+                desktop.panelSessionStore(data.accessToken, data.refreshToken, data.expiresIn)
+                  .catch(function () { /* 存不进：本次会话仍可用，下次启动重新登录 */ });
+              }
+            } else if (data && Number(data.expiresIn) > 0) {
+              // 纯 cookie 模式：令牌不落任何地方（这正是我们想保住的性质），
+              // 但**到期时刻要记**——面板页靠它判断何时该主动续期。不记的话
+              // 直连环境登录后第一次过期仍要等一条 401，那正是本次要消掉的噪音。
+              try {
+                localStorage.setItem(PANEL_AUTH, JSON.stringify({
+                  expiresAt: Date.now() + Number(data.expiresIn) * 1000,
+                }));
+              } catch (e) { /* 隐私模式：退回「401 → 续期」的老路径，不影响可用性 */ }
+            }
+            // `from=login` 的作用见上面「已登录探测」那段：中转环境里会话只在
+            // localStorage 的请求头里，顶层导航带不上，服务端据此放行这一趟。
+            // 手机端来的请求带 `?next=/m`，回手机面板（见 postLoginTarget）。
+            // 桌面壳内没有服务端那道导航判定（页面来自 tauri://），直接回主界面。
+            window.location.href = postLoginTarget();
+            return;
+          }
+          var detail = result.payload && (result.payload.error || result.payload);
+          // 后端的错误信封是 {success:false, error:"账号或密码不正确"}，error
+          // 是字符串；也兼容 {message:"…"} 形态的对象
+          if (detail && typeof detail === 'object') detail = detail.message;
+          errorEl.textContent = detail || t('请求失败，请重试');
+          button.disabled = false;
+          captchaPayload = null; // payload 是一次性的：失败后重新验证
+          if (captchaRequired) widget.reset();
+        }).catch(function () {
+          errorEl.textContent = t('无法连接网关');
+          button.disabled = false;
+          captchaPayload = null;
+          if (captchaRequired) widget.reset();
+        });
+      }
+
+      function startOauthLogin(provider) {
+        if (oauthBusy || button.disabled) return;
+        errorEl.textContent = '';
+        if (!desktop) {
+          var next = '';
+          try { next = new URLSearchParams(window.location.search).get('next') || ''; } catch (e) {}
+          var startUrl = '/api/panel/oauth/start?provider=' + encodeURIComponent(provider)
+            + '&origin=' + encodeURIComponent(window.location.origin);
+          if (next === '/m') startUrl += '&next=%2Fm';
+          window.location.href = startUrl;
+          return;
+        }
+        oauthBusy = true;
+        setOauthDisabled(true);
+        var currentState = '';
+        Promise.all([probeDone, gatewayReady]).then(function (results) {
+          var base = results[1];
+          return panelFetch('/api/panel/oauth/start-url', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ provider: provider, origin: base }),
+          }).then(function (resp) {
+            return resp.json().then(function (payload) { return { ok: resp.ok, payload: payload }; });
+          });
+        }).then(function (res) {
+          if (!res.ok || !res.payload || !res.payload.data || !res.payload.data.authorizeUrl) {
+            var msg = res.payload && res.payload.error;
+            if (msg && typeof msg === 'object') msg = msg.message;
+            throw new Error(msg || t('无法发起第三方登录'));
+          }
+          currentState = res.payload.data.state;
+          var authUrl = res.payload.data.authorizeUrl;
+          if (desktop.openReleasePage) {
+            return desktop.openReleasePage(authUrl);
+          }
+          window.open(authUrl, '_blank');
+        }).then(function () {
+          var startedAt = Date.now();
+          var timer = setInterval(function () {
+            if (Date.now() - startedAt > 180000) {
+              clearInterval(timer);
+              oauthBusy = false;
+              setOauthDisabled(false);
+              errorEl.textContent = t('第三方登录超时，请重试');
+              return;
+            }
+            panelFetch('/api/panel/oauth/poll?state=' + encodeURIComponent(currentState), { cache: 'no-store' })
+              .then(function (resp) { return resp.json(); })
+              .then(function (payload) {
+                var data = payload && payload.data;
+                if (!data || data.status === 'pending') return;
+                clearInterval(timer);
+                if (data.status === 'done' && data.ticket) {
+                  panelFetch('/api/panel/oauth/exchange', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ ticket: data.ticket }),
+                  }).then(function (resp) {
+                    return resp.json().then(function (p) { return { ok: resp.ok, payload: p }; });
+                  }).then(function (ex) {
+                    if (ex.ok && ex.payload && ex.payload.data) {
+                      completeLoginSuccess(ex.payload.data);
+                    } else {
+                      oauthBusy = false;
+                      setOauthDisabled(false);
+                      errorEl.textContent = t('换取登录会话失败，请重试');
+                    }
+                  });
+                } else {
+                  oauthBusy = false;
+                  setOauthDisabled(false);
+                  errorEl.textContent = (data && data.error) || t('第三方登录失败');
+                }
+              }).catch(function () {});
+          }, 1200);
+        }).catch(function (err) {
+          oauthBusy = false;
+          setOauthDisabled(false);
+          errorEl.textContent = (err && err.message) || t('无法发起第三方登录');
+        });
+      }
+
+      if (oauthGoogleBtn) oauthGoogleBtn.addEventListener('click', function () { startOauthLogin('google'); });
+      if (oauthGithubBtn) oauthGithubBtn.addEventListener('click', function () { startOauthLogin('github'); });
+      if (oauthOidcBtn) oauthOidcBtn.addEventListener('click', function () { startOauthLogin('oidc'); });
+
+      // capture：先于官方 widget 的 form 集成逻辑跑，未验证时给出明确提示
+      $('form').addEventListener('submit', function (event) {
+        event.preventDefault();
+        var username = $('username').value.trim();
+        var password = $('password').value;
+        if (!username || !password) {
+          errorEl.textContent = t('请填写账号与密码');
+          return;
+        }
+        if (captchaRequired && !captchaPayload) {
+          errorEl.textContent = t('请完成人机验证后重试');
+          return;
+        }
+        doSubmit(username, password);
+      }, true);
+    })();
+  </script>
+</body>
+</html>

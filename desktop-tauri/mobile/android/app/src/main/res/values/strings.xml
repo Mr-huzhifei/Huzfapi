@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Huzfapi</string>
+    <string name="title_activity_main">Huzfapi</string>
+    <string name="package_name">com.huzfapi.mobile</string>
+    <string name="custom_url_scheme">com.huzfapi.mobile</string>
+</resources>

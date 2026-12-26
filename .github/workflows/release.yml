@@ -1,0 +1,56 @@
+name: Release
+
+# 推 `v*` tag 后自动在 GitHub Releases 创建对应发布。
+#
+# 正文取自发布提交的信息（= 更新日志，格式见 .agents/skills/release-flow/SKILL.md）。
+# 带 `-` 的 tag（如 `v1.1.0-beta.1`）自动标为预发布。
+#
+# 说明：本仓库目前没有安装包构建流水线（build.yml 的 dispatch 只做转发，暂无
+# 监听 release 事件的构建工作流），因此 Release 暂只含日志与 GitHub 自动生成的
+# 源码包；安装包需要补齐构建工作流与签名 secret 后再挂上。
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: 创建或更新 GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          VERSION="${TAG#v}"
+          NOTES="$RUNNER_TEMP/release-notes.md"
+          git log -1 --format=%B > "$NOTES"
+          if [ ! -s "$NOTES" ]; then
+            echo "::error::发布提交缺少更新日志正文" >&2
+            exit 1
+          fi
+          PRERELEASE_FLAG=""
+          if [[ "$TAG" == *-* ]]; then
+            PRERELEASE_FLAG="--prerelease"
+          fi
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" \
+              --title "Huzfapi $VERSION" --notes-file "$NOTES" $PRERELEASE_FLAG
+          else
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
+              --title "Huzfapi $VERSION" --notes-file "$NOTES" \
+              --verify-tag $PRERELEASE_FLAG
+          fi
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json url,isDraft,isPrerelease,tagName

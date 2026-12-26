@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "app": {
+    "repo": "Mr-huzhifei/Huzfapi",
+    "forceUpdate": {
+      "stable": {},
+      "beta": {}
+    }
+  }
+}
