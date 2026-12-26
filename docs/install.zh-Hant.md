@@ -112,6 +112,8 @@ Stop-Service Huzfapi
 bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/beta/install-linux.sh)
 ```
 
+再次指定 `--bind` 或 `--port` 時，數值須與現有設定一致。若要變更，請編輯 `/etc/huzfapi/huzfapi.env` 並重新啟動服務。
+
 首次安裝可加 `--bind 127.0.0.1 --port 13065` 限制監聽位址，或用 `--version v1.0.0` 指定版本。`--download-only DIR` 只驗證並解壓縮到空目錄，不需要 root。手動安裝已下載的發行包時執行下列指令。
 
 ```bash

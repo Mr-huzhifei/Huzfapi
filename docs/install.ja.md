@@ -105,6 +105,8 @@ Linux の root 権限の Bash で実行します。curl、tar、sha256sum、syst
 bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/beta/install-linux.sh)
 ```
 
+再実行時の `--bind` と `--port` には設定済みの値を指定してください。変更する場合は `/etc/huzfapi/huzfapi.env` を編集し、サービスを再起動してください。
+
 初回は `--bind 127.0.0.1 --port 13065` で待ち受けを制限できます。`--version v1.0.0` でバージョンを指定できます。`--download-only DIR` は root 権限なしで検証し、空のディレクトリに展開します。ダウンロード済みのファイルを手動でインストールする場合は以下を実行します。
 
 ```bash

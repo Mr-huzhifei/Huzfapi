@@ -105,6 +105,8 @@ Execute no Bash como root no Linux com curl, tar, sha256sum e systemd. O script 
 bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/beta/install-linux.sh)
 ```
 
+Ao executar novamente com `--bind` ou `--port`, use os valores salvos. Para alterá-los, edite `/etc/huzfapi/huzfapi.env` e reinicie o serviço.
+
 Na primeira instalação, use `--bind 127.0.0.1 --port 13065` para restringir o acesso ou `--version v1.0.0` para fixar uma versão. `--download-only DIR` verifica e extrai o pacote em um diretório vazio sem exigir root. Para instalar manualmente um arquivo já baixado, execute os comandos abaixo.
 
 ```bash

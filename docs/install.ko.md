@@ -105,6 +105,8 @@ Linux의 root Bash에서 실행합니다. curl, tar, sha256sum, systemd가 필�
 bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/beta/install-linux.sh)
 ```
 
+다시 실행할 때 `--bind` 또는 `--port`를 지정하면 저장된 값과 일치해야 합니다. 변경하려면 `/etc/huzfapi/huzfapi.env`를 편집하고 서비스를 다시 시작하세요.
+
 처음 설치할 때 `--bind 127.0.0.1 --port 13065`로 수신 주소를 제한하거나 `--version v1.0.0`으로 버전을 지정합니다. `--download-only DIR`은 root 권한 없이 검증하고 빈 디렉터리에 압축을 풉니다. 이미 받은 패키지를 직접 설치하려면 아래 명령을 실행하세요.
 
 ```bash

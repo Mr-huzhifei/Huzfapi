@@ -105,6 +105,8 @@ Run in a root Bash shell on Linux with curl, tar, sha256sum and systemd. The scr
 bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/beta/install-linux.sh)
 ```
 
+When rerunning with `--bind` or `--port`, use the saved values. To change them, edit `/etc/huzfapi/huzfapi.env` and restart the service.
+
 Add `--bind 127.0.0.1 --port 13065` on first install for local access or `--version v1.0.0` to pin a release. `--download-only DIR` verifies and extracts to an empty directory without root. To install a previously downloaded archive manually, run the following commands.
 
 ```bash
