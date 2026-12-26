@@ -11,6 +11,8 @@
     "test:rust": "node scripts/cargo-test.mjs",
     "test:rust:plugins": "node scripts/cargo-test.mjs --plugins",
     "test:rust:coverage": "node scripts/cargo-test.mjs --coverage",
+    "check:packaging": "node scripts/check-packaging.mjs",
+    "build:windows": "node scripts/build-windows.mjs",
     "build:icon": "node build/make-icon.mjs",
     "tauri:install": "npm --prefix desktop-tauri install",
     "tauri:dev": "npm --prefix desktop-tauri run dev",

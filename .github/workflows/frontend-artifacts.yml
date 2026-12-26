@@ -26,6 +26,7 @@ name: frontend-artifacts
 #   3. 用了与 lock 文件不同的依赖版本（先 `npm ci` 再构建）。
 
 on:
+  workflow_call:
   push:
     branches: [main, beta]
   pull_request:
@@ -34,6 +35,10 @@ on:
 
 permissions:
   contents: read
+
+env:
+  NPM_CONFIG_REPLACE_REGISTRY_HOST: always
+  NPM_CONFIG_REGISTRY: https://registry.npmjs.org
 
 jobs:
   artifacts:

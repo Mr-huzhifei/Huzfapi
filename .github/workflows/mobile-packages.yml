@@ -1,0 +1,175 @@
+name: mobile-packages
+
+# 手机包需要不同于桌面端的签名材料和工具链，所以单独手动运行。
+# Android 使用仓库 secret 中的稳定 keystore。iOS 默认生成未签名 IPA，安装前
+# 需要使用者按自己的 Apple Developer 账号重签。两类包只作为 artifact 输出，
+# 不会自动创建 Release，避免测试手机包污染正式发布页。
+
+on:
+  workflow_dispatch:
+    inputs:
+      android:
+        description: 构建 Android APK
+        required: true
+        default: true
+        type: boolean
+      ios:
+        description: 构建未签名 iOS IPA
+        required: true
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+
+env:
+  NPM_CONFIG_REPLACE_REGISTRY_HOST: always
+  NPM_CONFIG_REGISTRY: https://registry.npmjs.org
+
+jobs:
+  android:
+    name: Android APK
+    if: inputs.android
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: 安装 Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: desktop-tauri/mobile/package-lock.json
+
+      - name: 安装 Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+
+      - name: 安装 Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: 准备 Android SDK 与 Gradle 下载源
+        shell: bash
+        run: |
+          set -euo pipefail
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0"
+          # GitHub runner 在海外，使用官方源避免腾讯云镜像连接超时。
+          sed -i '/^org\.gradle\.java\.home=/d' desktop-tauri/mobile/android/gradle.properties
+          sed -i 's#mirrors\.cloud\.tencent\.com/gradle/#services.gradle.org/distributions/#' \
+            desktop-tauri/mobile/android/gradle/wrapper/gradle-wrapper.properties
+
+      - name: 安装移动端依赖
+        run: |
+          npm --prefix desktop-tauri/ui-kit ci
+          npm --prefix desktop-tauri/mobile ci
+          npm --prefix desktop-tauri/mobile run build:apk
+
+      - name: 还原 Android 签名材料
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          for name in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            if [ -z "${!name:-}" ]; then
+              echo "缺少仓库 secret: $name" >&2
+              exit 1
+            fi
+          done
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > desktop-tauri/mobile/android/huzfapi-release.jks
+          cat > desktop-tauri/mobile/android/keystore.properties <<EOF
+          storeFile=../huzfapi-release.jks
+          storePassword=$ANDROID_KEYSTORE_PASSWORD
+          keyAlias=$ANDROID_KEY_ALIAS
+          keyPassword=$ANDROID_KEY_PASSWORD
+          EOF
+
+      - name: 构建签名 APK
+        run: |
+          set -euo pipefail
+          cd desktop-tauri/mobile/android
+          bash ./gradlew --no-daemon assembleRelease
+
+      - name: 重命名并校验 APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="$(node -p "JSON.parse(require('fs').readFileSync('desktop-tauri/mobile/package.json')).version")"
+          mkdir -p dist
+          cp desktop-tauri/mobile/android/app/build/outputs/apk/release/app-release.apk "dist/Huzfapi-${VERSION}.apk"
+          cd dist
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "Huzfapi-${VERSION}.apk"
+          sha256sum "Huzfapi-${VERSION}.apk" > "Huzfapi-${VERSION}.apk.sha256"
+          ls -lh
+
+      - name: 上传 Android artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-apk
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 14
+
+  ios:
+    name: iOS IPA（未签名）
+    if: inputs.ios
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: 安装 Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: desktop-tauri/mobile/package-lock.json
+
+      - name: 安装移动端依赖
+        run: |
+          npm --prefix desktop-tauri/ui-kit ci
+          npm --prefix desktop-tauri/mobile ci
+
+      - name: 构建 Capacitor iOS 工程
+        run: npm --prefix desktop-tauri/mobile run build:ios
+
+      - name: 归档未签名 App
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="$(node -p "JSON.parse(require('fs').readFileSync('desktop-tauri/mobile/package.json')).version")"
+          xcodebuild \
+            -project desktop-tauri/mobile/ios/App/App.xcodeproj \
+            -scheme App \
+            -sdk iphoneos \
+            -configuration Release \
+            -archivePath "$RUNNER_TEMP/Huzfapi.xcarchive" \
+            MARKETING_VERSION="$VERSION" \
+            CURRENT_PROJECT_VERSION=1 \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            archive
+          APP="$(find "$RUNNER_TEMP/Huzfapi.xcarchive/Products/Applications" -maxdepth 1 -name '*.app' -print -quit)"
+          test -n "$APP"
+          mkdir -p dist/Payload
+          cp -R "$APP" dist/Payload/
+          (cd dist && zip -qry "Huzfapi-${VERSION}.ipa" Payload)
+          rm -rf dist/Payload
+          cd dist
+          unzip -tq "Huzfapi-${VERSION}.ipa"
+          shasum -a 256 "Huzfapi-${VERSION}.ipa" > "Huzfapi-${VERSION}.ipa.sha256"
+          ls -lh
+
+      - name: 上传 iOS artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: ios-ipa
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 14

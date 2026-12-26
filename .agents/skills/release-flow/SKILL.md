@@ -5,13 +5,9 @@ description: Huzfapi（workbuddy）仓库的协作与发版规范 —— 分支�
 
 # Huzfapi 协作与发版规范
 
-> **Huzfapi fork 说明**：本仓库已改名为 `Mr-huzhifei/Huzfapi`，客户端的「检查更新」
-> 走该仓库的 GitHub Releases（索引见 `updates/app.json`）。下文第 0.5 节及第 4–8 节
-> 里描述的独立构建账号（`Agent2Builder/*`）、上游官网后台、CDN feed
-> 与 Docker Hub / GHCR 推送，是**上游原项目**的分发体系，本 fork 尚未配置这些密钥与
-> 服务；`build.yml` 目前只派发到本仓库（`repository_dispatch`，尚无对应构建工作流），
-> 因此推 tag 不会自动产出安装包。要恢复自动打包，需先在本仓库补齐构建工作流与签名
-> secret，再按下方验收清单核对。署名、版本号与更新日志的两条人工红线照常适用。
+> **Huzfapi fork 说明**：本仓库使用 `Mr-huzhifei/Huzfapi` 作为源码与更新仓库，客户端的「检查更新」走该仓库的 GitHub Releases（索引见 `updates/app.json`）。主程序已经在源码仓库直接打包，`.github/workflows/build.yml` 在 tag 上构建 macOS、Windows、Linux 桌面包和 Linux / Windows 服务端包，并由同一工作流上传 Release；不再使用 `repository_dispatch` 或独立主程序构建仓库。手机包由 `.github/workflows/mobile-packages.yml` 手动运行，Android 需要四个签名 secret，iOS 产出未签名 IPA。
+>
+> 下文涉及 `${BUILD_REPO}`、`publish-installers.yml`、官网后台、CDN 和 Docker Hub 的段落是上游部署模板，除非当前仓库另行配置，不要把它们当作本 fork 主程序的执行路径。插件仓库的独立 WASM 发版规则仍适用。署名、版本号与更新日志的两条人工红线照常适用。
 
 > 下文的独立站、镜像和构建仓库变量仅为上游部署模板。使用前核实实际地址。插件校验脚本需要 `HUZFAPI_PLUGIN_BUILD_REPO`、`HUZFAPI_PLUGIN_CATALOG_URL` 和有权限的构建账号。
 
@@ -31,58 +27,27 @@ description: Huzfapi（workbuddy）仓库的协作与发版规范 —— 分支�
 一旦用户确认并推送 tag 触发发版（正式版、beta 预发布版或独立插件均适用），**代理不得在推完 tag 或看到流水线刚起跑时就中途结束任务**，必须全程持续盯守直到本次发版彻底完成并通过验收：
 
 - **跟进方式**：使用定时复查（如 `schedule` 定时器，切勿用 `sleep` 阻塞或高频空轮询）分阶段持续跟踪，直到所有相关任务全部结束：
-  1. 源码仓库的派发工作流与质量门禁（`build.yml` 门禁等待 `frontend-artifacts` + `rust-tests`，以及插件仓库的 `wasm-build.yml` / `task-build.yml` / `collector-build.yml`）；
-  2. 构建仓库的全部构建与发布任务（主程序 `${BUILD_REPO}` 的 `Release`、`docker` 与自动触发的 `publish-installers`；插件 `${HUZFAPI_PLUGIN_BUILD_REPO}` 的各单包/批量构建任务）；
-  3. 终态验收：构建仓库 Release、源码仓库镜像 Release、Docker Hub / GHCR 镜像以及官网与 CDN 更新清单（`updates/app.json`、`updates/releases.json`、`plugins/catalog.json`）均已刷出本次目标版本且附件齐全。
+  1. 主程序检查本仓库 `build` 的版本预检、前端复现检查、Rust 测试和所有平台构建；插件另查各自的 `wasm-build.yml` / `task-build.yml` / `collector-build.yml`。
+  2. 主程序检查 `publish` 调用的 `release.yml`：清单生成、草稿上传、回读比较和公开状态。插件按独立构建仓库的工作流跟进。
+  3. 核对已公开的发布页、版本通道、七个包、七份 SHA-256 和一份清单。额外的镜像、站点与插件目录仅在启用时核对。
 - **异常处理**：盯守过程中若发现任一环节失败、超时或卡住，第一时间拉取失败日志定位原因，按第 5 / 8 节规程补跑或向用户明确汇报排查结论，不把半成品或未验证的发版留给用户自己查。
 
-## 0.5 源码 / 构建 / 官网 CDN 分工
+## 0.5 本 fork 的源码、打包与更新路径
 
-构建与公开分发不在源码仓库直接产出，独立索引仓库 `Agent2plugin/Agent2plugin` 也已退役。当前发版涉及三段架构，各管一段，弄混了就会出现「tag 推上去了，但官网 / 客户端收不到更新」这类静默故障：
+主程序源码、打包和 GitHub Release 都在 `Mr-huzhifei/Huzfapi` 完成。手动运行 `build.yml` 只生成 Actions artifacts 及清单。推送 `v*` 标签时，版本、前端、Rust 测试和五类构建作业全部通过后，才由 `build.yml` 调用 `release.yml` 验包并发布。`release.yml` 不再单独监听标签。
 
-| 环节 | 对应工程 / 地址 | 职责说明 |
-|---|---|---|
-| **主程序源码** | `Mr-huzhifei/Huzfapi` | 源码、文档、`.github/workflows/build.yml`（推 `v*` tag 只做派发，不编译） |
-| **独立插件源码** | `Agent2Providers` / `Agent2WebProviders` / `Agent2TaskPlugins` / `Agent2LocalCollectors`（子目录 `plugin/`） | 单提供商独立 WASM 包与 SDK、定时任务插件与本机用量采集插件；分别通过 `wasm-build.yml`（`wasm-<id>-v*`）、`task-build.yml`（`task-<id>-v*`）、`collector-build.yml`（`collector-<id>-v*`）及批量 `build.yml`（`v*`）派发构建 |
-| **主程序构建仓库** | `${BUILD_REPO}` | `release.yml` 构建全平台包，`publish-installers.yml` 校验安装包、镜像源码仓库并向官网后台上报发布，`docker.yml` 发布双架构镜像。**主程序签名密钥只在这里** |
-| **插件构建仓库** | `${HUZFAPI_PLUGIN_BUILD_REPO}` | `wasm-release.yml` / `wasm-batch-release.yml` / `task-release.yml` / `collector-release.yml` / `publish-wasm-artifacts.yml` 构建并签名各类型插件包、同步发布到官网后台 |
-| **上游官网、后台与 R2 / CDN** | `${SITE_HOST}`、`${PUBLISH_HOST}`、`${CDN_HOST}` | 均部署于 Cloudflare Workers 并接入 GitHub 自动构建（推送到对应仓库 `main` 即可自动构建上线，可用 Cloudflare CLI `wrangler` 查看部署记录与实时日志）；接收 CI 带签名上报（`/api/ci/releases`、`/api/ci/plugins`），托管安装包与插件包，并生成 CDN feed（`${CDN_HOST}/huzfapi/feeds/...`）供客户端优先读取，兜底走 `${SITE_HOST}/api/...` |
-
-### 为什么这么分
-
-七个平台 job + 两架构镜像，跑一次是实打实的重负载；而 tag 是发版动作、频率不可控。把「打一个版本标签」变成「自动兑换七台虚拟机」，最坏会被判定为 Actions 滥用。构建挪到专用账号下，额度与负载都落在那边。
-
-### 一次 tag 的完整链路
-
-```
+```text
 git push origin vX.Y.Z
-  └─ 源码仓库 build.yml（dispatch job，约 10 秒）
-       └─ repository_dispatch → ${BUILD_REPO}
-            ├─ release.yml  各平台构建 → publish-installers.yml
-            │    ├─ 发布安装包 → 构建仓库 Release
-            │    ├─ 签名上报 → 官网后台（${PUBLISH_HOST}）刷新 R2 与 CDN feed
-            │    └─ 同步主仓库 → 相同附件与日志
-            └─ docker.yml   双架构镜像 → Docker Hub 与 GHCR
+  └─ build.yml         版本预检、前端检查、Rust 测试
+       ├─ macOS / Windows / Linux 桌面包
+       ├─ linux-server amd64 / arm64
+       ├─ windows-server amd64
+       └─ publish → release.yml → 七包校验 → 草稿上传 → 回读比较 → 公开
 ```
 
-`release.yml` 与 `docker.yml` 都监听 `repository_dispatch` 的 `release` 事件，所以一条派发同时起两边。
+手机端不在 tag 主流程中自动构建。配置 Android 签名 secret 后，手动运行 `mobile-packages.yml` 可生成 `Huzfapi-<版本>.apk` 与校验文件；iOS 任务生成未签名 `Huzfapi-<版本>.ipa`，使用者需要自行重签。测试或手动构建不会自动创建 Release。
 
-### 换构建仓库（构建账号被封 / 要迁移时）
-
-按顺序做，**顺序错了会让发布与官网同步断档或兜底失效**：
-
-1. 新建构建仓库（主程序对应 `huzfapi-releases`，独立 WASM 插件对应 `huzfapi-providers-releases`），迁入工作流与 scripts，并配齐 secrets（包含与官网后台通信的 `RELEASE_PUBLISH_SECRET` / `PLUGIN_PUBLISH_SECRET`，见第 8 节）；
-2. 让上游官网后台识别并接收新仓库的发布上报，通过 `/api/ci/releases` 与 `/api/ci/plugins` 刷新 `${CDN_HOST}/huzfapi/feeds/` 下的 CDN 清单（`updates/app.json`、`updates/releases.json`、`plugins/catalog.json`）以及 `${SITE_HOST}/api/...`；
-3. 更新源码仓库的派发目标：
-   - 主程序：`.github/workflows/build.yml` 里的 `repository:`
-   - 插件：`plugin/Agent2Providers/.github/workflows/{build,wasm-build}.yml` 与 `plugin/Agent2WebProviders/.github/workflows/{build,wasm-build}.yml` 里的 `repository:`
-4. 改源码仓库里的兜底常量与发版脚本（当官网 / CDN 不可用或本地脚本查包时使用）：
-   - `desktop-tauri/src-tauri/server/src/server/core/update/version.rs` 的 `DEFAULT_REPO`
-   - `desktop-tauri/src-tauri/server/src/server/core/plugin_host/update.rs` 的 `FALLBACK_REPO`
-   - `scripts/release.sh` 的 `BUILD_REPO` 默认值
-
-**本仓库的更新路径**。客户端通过 `updates/app.json` 和本仓库 GitHub Releases 获取软件更新。独立站及 CDN 未配置时不请求插件目录、模型分发与福利接口。
-
+客户端更新优先读取 `updates/app.json`，并以本仓库 GitHub Releases 作为兜底。插件仓库的 WASM 发版仍按各自仓库的工作流和标签规则执行。下方涉及独立构建账号、官网后台、CDN 或镜像的内容只在这些服务已实际配置时适用。
 ## 1. 分支落脚点：日常只碰 beta，发版才动 main
 
 | 分支 | 角色 | 什么时候动它 |
@@ -133,7 +98,7 @@ GitHub 的归属规则只有一条：**提交头里的 author 邮箱出现在某
   3. `desktop-tauri/src-tauri/Cargo.toml`
   4. `desktop-tauri/src-tauri/tauri.conf.json`
   5. `desktop-tauri/src-tauri/server/Cargo.toml`
-  6. `desktop-tauri/mobile/package.json` —— 手机端安装包与手机网页端 `APP_VERSION` 都从这里读：Android 的 `versionName` / `versionCode` 由 `android/variables.gradle` 读它（`versionCode` 由 semver 折算，只增不减，见该文件注释）；iOS 的 `MARKETING_VERSION` / `CURRENT_PROJECT_VERSION` 由 `build.yml` 的 ios job 读它并传给 xcodebuild；构建手机前端时 `desktop-tauri/mobile/vite.config.ts` 还会把 `__APP_VERSION__` 编进 `desktop-tauri/ui/m/mobile.js` 并更新 `desktop-tauri/ui/sw.js` 的缓存哈希。不改它两端的包与手机网页都还是旧版本号，产物名 `Huzfapi-<版本>.apk` / `.ipa` 也取自这里
+  6. `desktop-tauri/mobile/package.json` —— 手机端安装包与手机网页端 `APP_VERSION` 都从这里读：Android 的 `versionName` / `versionCode` 由 `android/variables.gradle` 读它（`versionCode` 由 semver 折算，只增不减，见该文件注释）；iOS 的 `MARKETING_VERSION` 由 `mobile-packages.yml` 的 ios job 读它并传给 xcodebuild；构建手机前端时 `desktop-tauri/mobile/vite.config.ts` 还会把 `__APP_VERSION__` 编进 `desktop-tauri/ui/m/mobile.js` 并更新 `desktop-tauri/ui/sw.js` 的缓存哈希。不改它两端的包与手机网页都还是旧版本号，产物名 `Huzfapi-<版本>.apk` / `.ipa` 也取自这里
 - **改完第 6 处，必须同时做两件事**：
   1. **同步更新 `desktop-tauri/mobile/package-lock.json` 两处 `version`**（文件顶层的 `"version"` 与 `packages[""].version`）。`npm ci` 对这两处不一致是**静默容忍**的（实测不会报错，也不会自动改），漏改 CI 照绿，但仓库里会留下版本号不一致的 lock 文件，下次谁跑 `npm install` 又会把它改回来，平白多出一个无关 diff（桌面端 `desktop-tauri/package-lock.json` 本来落后，不随发版改）。
   2. **重跑一次 `npm run mobile:build`**，让 `desktop-tauri/ui/m/` 与 `desktop-tauri/ui/sw.js` 跟着重编；CI 的 `.github/workflows/frontend-artifacts.yml` 会逐字节核对构建产物，漏编这一步会导致该检查直接失败。
@@ -142,144 +107,18 @@ GitHub 的归属规则只有一条：**提交头里的 author 邮箱出现在某
 - **顺手过一遍安装文档**：安装说明已经从 README 搬进 `docs/install.md`（README 只留速查表 + 一个链接），另有 5 份译文 `docs/install.{en,zh-Hant,ja,ko,pt-BR}.md`，六份内容一一对应。凡是这次改动碰到了**安装 / 升级 / 卸载步骤、产物体名、默认端口、环境变量、安装脚本参数**，六份都要同步改；README 速查表受影响时也一起改。
 - **README 语言落点**：根 `README.md` 是**简体中文**（GitHub 默认展示），英文版在 `docs/README.en.md`，`docs/README.zh-CN.md` 是中文源副本，其余为 `docs/README.{zh-Hant,ja,ko,pt-BR}.md`。中文仍是文案源语言，支持矩阵等六份要同步的内容改完记得同步根 README 与英文版（两者内容一致，只是相对链接按各自目录层级调整）。
 
-## 5. 正式版发版流程
+## 5. 正式版发版流程（本 fork）
 
-按顺序执行；第 0 节的两条红线贯穿全程。
+主程序在源码仓库直接打包，执行入口是 `.github/workflows/build.yml`。本节覆盖主程序，独立 WASM 插件仍按第 6.5 节执行。
 
-```bash
-# 1. 收干净工作区（tag 里的代码就是发出去的代码；若存在 .antigravitycli/ 等工具目录注意排除）
-git status --short
-node scripts/prepare-release.mjs
+1. 先运行 `git status --short` 和 `npm run check:packaging`，确认版本号六处一致、工作区没有无关改动，桌面端与服务端包路径通过检查。
+2. 按第 0 节两条人工红线，先让用户确认目标版本号和完整更新日志。确认前只准备文件和本地检查，不提交、不推送、不打 tag。
+3. 正式发版时将 beta 合入 main，使用 `node scripts/prepare-release.mjs <目标版本>` 同步六处版本号、手机端 lock 文件和前端产物，然后重新运行 `npm run check:packaging`。版本号变更后还要运行 `cargo check` 与 `npm run mobile:build`，确保 Cargo.lock、手机网页产物和 service worker 缓存哈希同步。
+4. 用户确认版本号和日志后，在对应分支提交并推送，再推送指向同一提交的 `vX.Y.Z` 标签。`build` 工作流核对完整的版本及文件名、每个包的 SHA-256，生成 `Huzfapi-<版本>-manifest.md`。草稿附件与本地产物逐字节一致才公开；失败时排查并重跑。重跑不会覆盖已公开的附件。
+5. 持续跟到 `build` 的所有 job 和 `publish` 完成。手动运行 `mobile-packages.yml` 只用于需要 Android / iOS 包的场景，不会自动挂到 Release。Android 需要四个稳定签名 secret，iOS 产物未签名，必须明确告知使用者重签要求。
+6. 验收 Release 附件、包名、校验文件和安装文档。桌面端应有 macOS DMG、Windows NSIS EXE、Linux deb / AppImage，服务端应有 `huzfapi-server-linux-{amd64,arm64}.tar.gz` 与 `huzfapi-server-windows-amd64.zip`，每个包旁边都有 `.sha256`。确认客户端的 `updates/app.json` 已指向这次 Release 后再对外宣布完成。
 
-# 2. 切到 main 并把 beta 合进来
-git switch main && git pull
-git merge beta
-
-# 3. 同步改完 6+2 处版本号、刷新 Cargo.lock 并重编手机端前端产物（写入 __APP_VERSION__ 与 sw.js 缓存哈希）
-#    手动改也可，推荐一步完成：
-node scripts/prepare-release.mjs <X.Y.Z>
-
-# 4. 写发布提交：提交信息 = 更新日志（提交前建议显式指定路径，避免 git add . 带入无关工具目录）
-git add -- package.json desktop-tauri docs
-git commit -F 更新日志.txt   # 或直接 -m "..."
-
-# 5. 推 main、打 tag、推 tag
-#    推 tag 只会在**源码仓库**跑一个十几秒的派发 job，真正的构建在
-#    ${BUILD_REPO} 里跑（见 0.5 节）
-git push origin main
-git tag vX.Y.Z
-git push origin vX.Y.Z
-
-# 6. 到**构建仓库**看进度（不是本仓库）
-gh run list --repo ${BUILD_REPO} --limit 4
-
-# 7. 构建完成后由工作流发布安装包并同步源码仓库，检查两个收尾任务
-#    本地 scripts/release.sh 只在自动流程不可用或旧版本补发时使用
-```
-
-**发布提交的提交信息 = 更新日志**。自动发布任务读取固定源码提交的日志；应急脚本仍读取 `git log -1 --format=%B "$TAG"`。不得从其它分支生成替代日志。
-
-- **发布日志统一分为「核心更新」和「其他更新」两部分**，正式版、beta 版及独立插件的发布日志均适用。两部分分别用标题展示，标题下都必须使用有序列表，并各自从 `1.` 开始编号；不再把所有内容混成一份连续编号清单，也不用无序列表代替。
-- **核心更新**放本次主要新功能、重要体验变化和关键修复；**其他更新**放其余优化、一般修复、多语言、文档及构建流程调整。同一项只归入一部分，不重复列出。
-- 每行一条，继续使用分类前缀：`新增：` / `优化：` / `修复：` / `更新：` / `移除：`。版本变化放在「其他更新」有序列表的最后一条，写成 `版本：旧版本 → 新版本`；beta 后缀必须完整保留，首次发布写 `版本：首次预发布 <版本号>` 或 `版本：首次发布 <版本号>`。
-- 固定排版示例（发布提交信息与 Release 正文使用同一份内容）：
-
-  ```markdown
-  ## 核心更新
-
-  1. 新增：本次主要功能。
-  2. 修复：影响核心使用的关键问题。
-
-  ## 其他更新
-
-  1. 优化：其他体验细节。
-  2. 更新：多语言文案与构建流程。
-  3. 版本：3.4.2 → 3.5.0-beta.1
-  ```
-
-- 内容取「上个 tag 以来的全部提交」综合整理（`git log vX.Y.Z..HEAD --oneline`），纯 CI / 临时的调试提交归并到「其他更新」的一条流程性描述即可；
-- 本次没有代码改动时用空提交承载：`git commit --allow-empty -F 更新日志.txt`；
-- 更新日志草稿与历史发布说明统一写在 `docs/release-notes/<版本号>.md`（如 `docs/release-notes/2.9.2.md`），不要在项目根目录新建 `.release-notes-*.md` —— `docs/release-notes/` 已在忽略列表里（只忽略这个目录，`docs/` 下其它文档正常入库），新增文件不必再加忽略规则。
-
-推 `v*` tag 后，**源码仓库**只跑 `build.yml` 的 `dispatch` job（约 10 秒）；它向构建仓库派发，**构建仓库**里的两个工作流同时开跑：
-
-| 工作流（跑在构建仓库） | 产出 | 说明 |
-|---|---|---|
-| `release.yml` → `publish-installers.yml` | 桌面端、服务端与手机端发布文件 | 构建任务为 `macos`、`windows`、`linux-desktop`、`linux-server`（amd64 / arm64）、`windows-server`、`android`、`ios`。七个任务全部成功后，`publish-installers.yml` 由**完成事件自动触发**（`workflow_run`）：校验桌面 / 服务端 / 手机端全部附件（`3.5.0-beta.8` 起含 APK 与 IPA）并发布到构建仓库、用签名密钥同步上报上游官网后台刷新 R2 与 CDN feed，再镜像一份到源码仓库。WASM 插件由独立插件构建仓库 `huzfapi-providers-releases` 发布 |
-| `docker.yml` | Docker Hub `${DOCKER_IMAGE}:<版本>` 与 GHCR `${GHCR_IMAGE}:<版本>`，amd64 / arm64 双架构 | 正式版发布 `<版本>` + `:latest`；beta 预发布发布 `<版本>` + 滚动 `:beta`，**不移动 `:latest`**；手动 `workflow_dispatch` 且不填 ref 时只出 `:dev`，不移动 `:beta` 或 `:latest`。两个仓库推的是同一份清单 |
-
-**源码仓库的 `build.yml` 只做派发，`docker.yml` 已整体删除** —— 镜像构建现在只在构建仓库里跑（源码仓库保留那份只会让人误以为它还在工作）。
-
-跟踪进度（**必须持续盯守至 `Release`、`docker`、`publish-installers` 全部绿灯并完成第 7 节验收，不得中途撤退**）：
-
-```bash
-gh run list --repo ${BUILD_REPO} --limit 4
-gh run watch <run-id> --repo ${BUILD_REPO} --exit-status
-```
-
-**自动收尾**由构建仓库的 `publish-installers.yml` 完成，它监听 `release.yml` 的完成事件（`workflow_run`），只有一个 job、顺序做两步：
-
-- **发布到构建仓库并同步官网 / CDN**：按那次构建 run 取产物，用 `.github/scripts/collect-assets.sh` 清点（自 `3.5.0-beta.8` 起支持 **14 份**〔含 `_universal.dmg`〕或 **15 份**〔macOS 拆为 `_aarch64.dmg` 与 `_x64.dmg`〕：桌面端 4/5 份 + 服务端 `huzfapi-server-*` 6 份〔包 + `.sha256`〕+ 手机端 `Huzfapi-<版本>.apk` / `Huzfapi-<版本>.ipa` 及各自 `.sha256` 共 4 份；`3.5.0-beta.8` 之前旧版继续兼容 10 / 11 份），先建草稿 Release、**逐个**上传、全齐才公开；beta 自动标预发布。随后使用 `RELEASE_PUBLISH_SECRET` 向官网后台（`${PUBLISH_HOST}/api/ci/releases`）签名上报，生成 R2 与 CDN 的 `updates/app.json`、`updates/releases.json`。**客户端优先读 CDN feed，兜底读官网 API 与构建仓库 Release。**
-- **镜像到源码仓库**：同一份附件与逐字相同的正文，用 `SOURCE_RELEASE_TOKEN` 建 / 改 `Mr-huzhifei/Huzfapi` 的 Release。缺这个 token 或网络失败时这一步明确失败，本仓库已发布的 Release 保留、用户更新不受影响。
-- **为什么发布与构建分成两个工作流**：发布出错只需要重跑 `publish-installers.yml`（几十秒、不重新编译），不会被迫把七个平台再建一遍 —— tag 是发版动作、频率不可控，重跑构建最坏会被判成 Actions 滥用。重跑用 `only` 挑步骤，按 run 号补发就传 `run_id`：
-
-  ```bash
-  # 补发 / 重跑（不填 run_id 时用触发本工作流的那次构建）
-  gh workflow run publish-installers.yml --repo ${BUILD_REPO} -f run_id=<run-id>
-  # 只重做镜像那一步
-  gh workflow run publish-installers.yml --repo ${BUILD_REPO} -f run_id=<run-id> -f only=mirror
-  ```
-
-- **自动发布只认 `repository_dispatch` 触发的构建**（也就是 tag 发版）。手动触发的构建不会自动发布，免得把分支快照发出去；要发就手动传 `run_id`。
-- 上传是**同名覆盖**（逐个 `--clobber`）：gh 批量上传遇到「附件已存在」会报 HTTP 422 并中断整批，症状是 Release 建好了附件少一半（2026-10-17 实测）。所以重跑天然幂等，只补缺的那几个。
-
-本地 `scripts/release.sh` 保留为**应急入口**，只用于旧版本或自动流程不可用时：
-
-```bash
-bash scripts/release.sh vX.Y.Z <run-id>
-```
-
-脚本会清空当前目录的 `dist/`；使用前必须检查并保护已有产物，建议在独立工作区运行。
-
-- 目标仓库由脚本里的 `BUILD_REPO` 决定，默认 `${BUILD_REPO}`；临时换目标用环境变量：`BUILD_REPO=Other/repo bash scripts/release.sh vX.Y.Z`。
-- 脚本找的是构建仓库里名为 **`release`** 的工作流（不是 `build`）。源码仓库那个 `build.yml` 只做派发，没有产物可下。
-- **更新日志仍从源码仓库取**（`git log -1 --format=%B "$TAG"`），所以脚本要在源码仓库目录里跑。
-
-### 工作流的跨仓库凭据
-
-构建仓库的 `publish` 使用该任务的 `GITHUB_TOKEN` 和 `contents: write`。`mirror` 必须单独配置 `SOURCE_RELEASE_TOKEN`：仅授权 `Mr-huzhifei/Huzfapi` 的细粒度令牌，仓库权限为 **Contents: Read and write**；不需要工作流写权限，因为源码版本 tag 必须已经存在。
-
-该 Secret 只传给 `mirror`，不传给平台构建或 `publish`。缺少时同步任务明确失败，构建仓库已完成的发布保留。不要把本机登录令牌直接复制为长期 Secret。
-
-### 应急脚本的两把凭据
-
-构建仓库属于专用构建账号，源码仓库属于主账号 —— 各自的 Release 只有**有权限的那一方**能创建 / 修改。应急脚本保留两个 token 变量：
-
-```bash
-BUILD_TOKEN=...   # 对构建仓库有 contents:write（默认取当前 gh 活动账号）
-SOURCE_TOKEN=...  # 对源码仓库有 contents:write（同上）
-```
-
-本机两个账号都在 gh 里时，按账号各给一把：
-
-```bash
-BUILD_TOKEN=$(gh auth token --user Agent2Builder) \
-SOURCE_TOKEN=$(gh auth token --user aimod-cc) \
-bash scripts/release.sh vX.Y.Z
-```
-
-不传这两个变量时，脚本假定当前 `gh auth` 的账号对两边都有权限（单一账号管两个仓库的部署就是这样）。
-
-⚠️ **症状对照**：用错 token 时 GitHub 回的是 `HTTP 404: Not Found`，不是 403 —— 看着像「Release 不存在」，实际是「这个 token 看不见它」。遇到 404 先查 token 属于哪个账号。
-
-### 镜像到源码仓库
-
-自动流程总是同步主仓库；应急脚本默认开镜像（`MIRROR_TO_SOURCE=0` 可关）。产物在构建仓库，但用户与贡献者习惯看源码仓库的 Releases 页，两个位置都应有发布。
-
-镜像的正文与构建仓库那份**逐字相同**（同一个更新日志），不追加任何说明行 —— 两个 Release 的内容应当一致。**不要**在镜像正文里加「同一份发布，也是应用更新检查读取的那一份：…」这类指向构建仓库的句子，用户明确不要这一段；更新检查优先读取官网 / CDN 分发清单（`${CDN_HOST}` / `${SITE_HOST}`），兜底仓库由 `DEFAULT_REPO` 决定，不需要在正文里解释。
-
-⚠️ **Release 必须出现在构建仓库并同步到官网 / CDN**。桌面端更新检查优先读取 `${CDN_HOST}/huzfapi/feeds/updates/app.json` 与 `releases.json`（兜底读 `${SITE_HOST}/api/...` 与 `core::update::version` 的 `DEFAULT_REPO`）；只发在源码仓库或未上报官网后台的症状是「Release 建出来了，但所有人都显示已是最新」——不报错，最难查。
-
+构建脚本不会自动递增版本号，也不会替用户确认更新日志。人工补发需要先完成第 0 节确认，检出目标标签对应的提交，再执行 `bash scripts/release.sh vX.Y.Z <build-run-id>`。运行记录必须匹配该提交，且具备所有包和已验收的 `package-manifest`。脚本只操作当前构建仓库，不再镜像到第二个仓库或混用手机工作流的附件。
 ## 6. beta 版（预发布）
 
 应用里有「设置 → 软件更新 → 更新设置 → **加入 beta 版**」开关：**打开的人才收到 beta 更新，没打开的人只看正式发布。**
@@ -304,14 +143,14 @@ git push origin beta
 git tag v3.1.0-beta.1
 git push origin v3.1.0-beta.1
 
-# 5. 到**构建仓库**看三个工作流（Release → publish-installers + docker）
-gh run list --repo ${BUILD_REPO} --limit 4
+# 5. 跟踪本仓库的构建与发布
+gh run list --repo Mr-huzhifei/Huzfapi --workflow build.yml --limit 4
 
-# 6. 构建成功后 publish-installers 自动发布，并同步相同附件和正文到源码仓库
-#    核对发布 / 镜像那两步与 docker 成功，无需本地下载和上传
+# 6. 核对公开状态、预发布标记与全部附件
+gh release view v3.1.0-beta.1 --repo Mr-huzhifei/Huzfapi --json isDraft,isPrerelease,assets
 ```
 
-验收重点四条：Release 显示 **Prerelease**、构建仓库桌面端 / 服务端 / 手机端附件齐全（并同步到源码仓库与官网 / CDN `updates/releases.json` 预发布通道）、Docker Hub 上 `:latest` 的 Pushed 时间**没有**跟着变、已发布的 APK / IPA 与手机网页 `APP_VERSION`（`desktop-tauri/ui/m/mobile.js` 与 `ui/sw.js`）一致且能装能连、官网下载页与手机端更新检查可用（完整清单见第 7 节）。
+预发布验收：`isDraft` 为 `false`、`isPrerelease` 为 `true`、桌面端和服务端附件完整，正式通道不应收到预发布更新。手机产物和额外分发渠道按实际启用情况另验。
 
 **三处不能错**，每处错了都有明确症状：
 
@@ -348,35 +187,30 @@ gh run list --repo ${BUILD_REPO} --limit 4
    - **先后顺序**：若要同时发 `Agent2WebProviders`，**必须先在 `Agent2Providers` 推好同版本 `v<version>` tag**，`Agent2WebProviders` 的 `.github/workflows/build.yml` 会校验上游 SDK `v<version>` tag 已存在；
    - 推送 `v<version>` tag：派发至 `wasm-batch-release.yml`，产出批量汇总 Release（`v<version>` 或 `web-v<version>`）与逐包 Release（`wasm-<id>-v<version>`）并上报官网后台；若某阶段失败需要补推，可在插件构建仓库手动触发 `publish-wasm-artifacts.yml`（支持参数 `-f only=all|publish|website|mirror`）。
 
-## 7. 验收清单
+## 7. 本 fork 验收清单
 
-以下 `gh` 命令都带 `--repo ${BUILD_REPO}` —— Release 与构建 run 都在构建仓库，不带这个参数会去查源码仓库然后什么都找不到（手动跑 gh 前先设代理，见第 8 节）。
-
-- [ ] **构建仓库的 run 全绿**：`gh run list --repo ${BUILD_REPO} --limit 4` —— 应看到 `Release` 与 `docker` 两个 run，前者七个 job 全绿（含 `publish`）；
-- [ ] GitHub Release（在构建仓库）：`gh release view vX.Y.Z --repo ${BUILD_REPO}` —— 正文日志齐全，全部附件都在：Windows `Huzfapi_<版本>_x64-setup.exe`、macOS（`Huzfapi_<版本>_universal.dmg` 或按芯片拆分的 `Huzfapi_<版本>_aarch64.dmg` + `_x64.dmg`）、Linux `Huzfapi_<版本>_amd64.deb` 与 `Huzfapi_<版本>_amd64.AppImage`、三端服务端更新包及 `.sha256` 共 6 份，以及手机端 `Huzfapi-<版本>.apk`、`Huzfapi-<版本>.ipa` 与各自 `.sha256` 共 4 份（总计 14 或 15 份；`3.5.0-beta.8` 之前旧版为 10 或 11 份，见第 5 节）；
-- [ ] **镜像到源码仓库**：`gh release view vX.Y.Z --repo Mr-huzhifei/Huzfapi` —— 附件数与构建仓库一致（14 或 15 份：桌面端 + 3 个服务端包×2 + APK/IPA×2）；正文与构建仓库那份逐字相同，**不带**指向构建仓库的附加说明；
-- [ ] **手机端包同步分发到官网与 R2**：`Huzfapi-<版本>.apk(.sha256)` 与 `Huzfapi-<版本>.ipa(.sha256)` 与桌面 / 服务端同轮上传 R2 并出现在官网 `${SITE_HOST}/downloads` 及 `${CDN_HOST}/huzfapi/feeds/updates/releases.json`；
-- [ ] **WASM 插件包**：可运行 `node scripts/release-plugins.mjs verify` 核对 `${HUZFAPI_PLUGIN_BUILD_REPO}` 构建 run 与对应 Release（`wasm-<provider>-v<版本>` 或批量 `v<版本>` / `web-v<版本>`），并在官网 `${CDN_HOST}/huzfapi/feeds/plugins/catalog.json` 中核对单提供商跨平台 WASM 包 `huzfapi-wasm-<id>-<版本>-wasm32-unknown-unknown.zip`、`.sha256` 及 `ed25519` 官方签名（`keyId: official-2026`），不计入主程序附件。刚发布完 1~2 分钟内 CDN 边缘缓存可能仍返回旧版本，可带时间戳查询参数核对最新 `revision` 或稍等一两分钟复查直连链接与包体下载返回 200。
-- [ ] Linux 桌面端：装 deb（或 `chmod +x` 后跑 AppImage）能启动，且面板「设置 → 软件更新」能检查到版本、给出对应包型的安装入口（deb → 系统安装器，AppImage → 换文件）；
-- [ ] 手机端 Android：从 Release / 官网可下载 `Huzfapi-<版本>.apk`（含 `.sha256`），装上后能连接网关，且设置页「检查更新」支持从官网 R2 下载校验并安装；
-- [ ] 手机端 iOS：从 Release / 官网可下载 `Huzfapi-<版本>.ipa`（含 `.sha256`；未签名包需自行重签），设置页「检查更新」支持直接下载 `.ipa` 或跳转官网下载页；
-- [ ] Docker Hub：`${DOCKER_IMAGE}` 的 Tags 页出现 `<版本>` 与 `latest`，Pushed 时间一致；GHCR：`${GHCR_IMAGE}:<版本>` 可拉（**新包默认私有**，首次要去包设置改 Public）；
-- [ ] **更新检查与官网分发真的能查到**（这条最容易漏）：`gh release view vX.Y.Z --repo ${BUILD_REPO}` 有内容，且 `${CDN_HOST}/huzfapi/feeds/updates/app.json`（及 `releases.json`）已刷出对应版本、下载链接落在 `${SITE_HOST}` 或 `${CDN_HOST}` 下。官网未同步时，面板会出现「Release 已建好但客户端显示已是最新」；
-- [ ] 安装包「关于」页版本号与 tag 一致；
-- [ ] 安装文档对得上实际产物：`docs/install.md` 与 5 份译文的产物名、端口、命令、环境变量跟这次 Release 一致（README 里那几张速查表同理）；
-- [ ] beta 版多一条：Release 显示 **Prerelease**；Docker Hub 上完整版本标签与 `beta` 的镜像 digest 一致，包含 amd64 / arm64，且 `latest` 没有跟着动。
-
+- [ ] `npm run check:packaging` 通过，六处版本号一致，工作区没有无关改动。
+- [ ] `frontend-artifacts` 与 `rust-tests` 在目标提交上通过，再进入正式发版。
+- [ ] `build.yml` 的 macOS、Windows、Linux 桌面端、Linux 服务端 amd64 / arm64 和 Windows 服务端作业全部成功。
+- [ ] 每个桌面包和服务端包都带同名 `.sha256`，Linux 服务端包内含 `huzfapi-server`、`ui/`、`install.sh`、`huzfapi.service` 和 `huzfapi.env.example`。
+- [ ] `publish` 已下载所有 artifact，Release 中有 `Huzfapi-<版本>-manifest.md`、桌面包、服务端包和校验文件，正式版 / beta 的 `Prerelease` 状态正确。
+- [ ] 安装包「关于」页版本号与 tag 一致，Linux deb / AppImage、Windows NSIS 和 macOS DMG 至少各完成一次安装或启动验证。
+- [ ] Android / iOS 只有在手动运行 `mobile-packages.yml` 时才验收。Android 需要稳定签名，iOS 未签名包需要重签后才能作为可安装分发包。
+- [ ] `updates/app.json` 与 GitHub Release 的版本和下载文件名一致，客户端检查更新能找到本次 Release。
+- [ ] 若同时发布独立 WASM 插件，再按第 6.5 节和插件仓库的构建 / 签名 / 目录验收清单执行。
 ## 8. 已知坑与排查
 
 ### 8.0 多账号权限对照（本机推送 / 查进度前先核对）
+
+本 fork 主程序的 build / release run 在 `Mr-huzhifei/Huzfapi` 自己运行，不需要 `BUILDER_DISPATCH_TOKEN`、独立主程序构建仓库或跨账号镜像。下表中 `${BUILD_REPO}` 和 `Agent2Builder` 仅适用于上游模板或已经另行配置的部署。
 
 本机 `gh` 同时登录多个账号时，**操作本项目时使用有权访问 `Mr-huzhifei/Huzfapi` 的账号**；操作其他组织仓库时临时取用对应账号令牌，不要来回改全局默认登录态（遇到仓库 404 先查是否用错了账号）：
 
 | 仓库 | 归属账号 / `gh auth token --user` | 常见动作 |
 |---|---|---|
-| `Mr-huzhifei/Huzfapi` | `Mr-huzhifei` | 推主程序分支 / tag、查看源码仓库 CI、查看镜像 Release |
+| `Mr-huzhifei/Huzfapi` | `Mr-huzhifei` | 推主程序分支 / tag、查看 build / release run 和 Release |
 | `ProvidersPlugin/Agent2Providers`、`Agent2WebProviders`、`Agent2TaskPlugins`、`Agent2LocalCollectors` | `aimodcc` | 推插件 `beta` / `main` / tag、手动触发单包构建工作流 |
-| `${BUILD_REPO}`、`${HUZFAPI_PLUGIN_BUILD_REPO}` | `Agent2Builder` | 查看构建 run、检查双边产物 Release、补跑 `publish-installers.yml` |
+| `${HUZFAPI_PLUGIN_BUILD_REPO}` | `Agent2Builder` | 仅在独立插件发布时查看插件构建 run |
 
 推送插件标签或核对 CDN 目录时，直接使用 `node scripts/release-plugins.mjs push-tags --yes` / `verify` 会自动绑定对应账号凭据与 GitHub 代理。
 
@@ -389,12 +223,12 @@ gh run list --repo ${BUILD_REPO} --limit 4
 | `HUZFAPI_PLUGIN_KEY` | 插件构建仓库 | WASM 插件包 ed25519 官方签名私钥（`keyId: official-2026`） | 产物未签名，网关安装时标黄 |
 | `RELEASE_PUBLISH_SECRET` | 主程序构建仓库 | 向 `${PUBLISH_HOST}/api/ci/releases` 签名上报主程序发布并更新官网 / CDN | 官网与 CDN feed 不更新，自动更新查不到新版 |
 | `PLUGIN_PUBLISH_SECRET` | 插件构建仓库 | 向 `${PUBLISH_HOST}/api/ci/plugins` 签名上报 WASM 插件与官方目录 | 官网与 CDN 插件目录不更新 |
-| `ANDROID_KEYSTORE_BASE64` / `ANDROID_KEYSTORE_PASSWORD` / `ANDROID_KEY_ALIAS` / `ANDROID_KEY_PASSWORD` | 主程序构建仓库 | APK 签名 | `android` job 直接红 |
-| `IOS_CERTIFICATE_BASE64` / `IOS_CERTIFICATE_PASSWORD` / `IOS_PROVISIONING_PROFILE` / `IOS_TEAM_ID` | 主程序构建仓库 | iOS 签名 | 产出未签名 IPA（可 AltStore 重签），不报错 |
+| `ANDROID_KEYSTORE_BASE64` / `ANDROID_KEYSTORE_PASSWORD` / `ANDROID_KEY_ALIAS` / `ANDROID_KEY_PASSWORD` | `Mr-huzhifei/Huzfapi` | `mobile-packages.yml` 的 APK 签名 | Android 手动作业明确失败 |
+| `IOS_CERTIFICATE_BASE64` / `IOS_CERTIFICATE_PASSWORD` / `IOS_PROVISIONING_PROFILE` / `IOS_TEAM_ID` | `Mr-huzhifei/Huzfapi`（当前未接入） | iOS 签名 | 当前 iOS 任务产出未签名 IPA，需手动重签 |
 | `DOCKERHUB_USERNAME` / `DOCKERHUB_TOKEN` | 主程序构建仓库 | 推 Docker Hub | 镜像工作流明确失败 |
 | `GHCR_TOKEN` | 主程序构建仓库 | 推 GHCR。**必须是 aimod-cc 账号**、仅 `write:packages` 的 classic PAT（内置 `GITHUB_TOKEN` 只认构建账号自己的命名空间，跨账号会被拒） | 镜像工作流明确失败 |
 | `SOURCE_RELEASE_TOKEN` | **主程序构建仓库** | 同步主仓库 Release，限定源码仓库 Contents: write | `mirror` 明确失败，可单独重跑 |
-| `BUILDER_DISPATCH_TOKEN` | **各源码仓库** | `Huzfapi`、`Agent2Providers`、`Agent2WebProviders` 向对应构建仓库派发构建事件 | tag 推上去后什么都不会发生 |
+| `BUILDER_DISPATCH_TOKEN` | 本 fork 不需要 | 主程序直接在源码仓库构建 | 不要为本 fork 配置 |
 
 **GitHub 的 secret 值读不回来**（设计如此），所以「把 secret 从 A 仓库搬到 B 仓库」只能由人重新填一遍，不能脚本复制。迁移构建仓库时按上表逐项重配。
 
@@ -416,30 +250,30 @@ gh run list --repo ${BUILD_REPO} --limit 4
 
   只设 `HTTPS_PROXY` 就够（gh 的请求全是 HTTPS，实测不读 `HTTP_PROXY`）。`scripts/release.sh` 已内置这一步（从 git 配置读取后透传给 gh），用脚本发版无需手动设。代理没开时 gh 会立刻报 `proxyconnect tcp: ... connection refused` 而不回退直连 —— 与 `git push` 的表现一致。
 
-### 8.4 重配 Android 签名（在构建仓库）
+### 8.4 重配 Android 签名（本 fork）
 
-- **APK 签名走四个 secret，缺一个 `android` job 直接红**。密钥本体（`*.jks`）与 `keystore.properties` 都在 `.gitignore` 里，只在打包机与构建仓库 secret 各存一份。来源是打包机 `desktop-tauri/mobile/android/` 下的 `huzfapi-release.jks` 与 `keystore.properties`，keyAlias 以实际签名密钥为准。
+- **APK 签名走四个 secret，缺一个 Android 手动作业直接红**。密钥本体（`*.jks`）与 `keystore.properties` 都在 `.gitignore` 里，只在打包机与 `Mr-huzhifei/Huzfapi` secret 各存一份。来源是打包机 `desktop-tauri/mobile/android/` 下的 `huzfapi-release.jks` 与 `keystore.properties`，keyAlias 以实际签名密钥为准。
 - 重配 / 补配的操作（在打包机上执行，值从本地文件读，不要手抄）：
 
   ```bash
   cd desktop-tauri/mobile/android
   # base64 必须是单行（-w0），带换行会解出损坏的 jks
   base64 -w0 huzfapi-release.jks > /tmp/ks.b64
-  gh secret set ANDROID_KEYSTORE_BASE64 --repo ${BUILD_REPO} < /tmp/ks.b64
+  gh secret set ANDROID_KEYSTORE_BASE64 --repo Mr-huzhifei/Huzfapi < /tmp/ks.b64
   # 其余三个直接取 keystore.properties 的值，去掉键名与换行
-  sed -n 's/^storePassword=//p' keystore.properties | tr -d '\n' | gh secret set ANDROID_KEYSTORE_PASSWORD --repo ${BUILD_REPO}
-  sed -n 's/^keyAlias=//p'      keystore.properties | tr -d '\n' | gh secret set ANDROID_KEY_ALIAS --repo ${BUILD_REPO}
-  sed -n 's/^keyPassword=//p'   keystore.properties | tr -d '\n' | gh secret set ANDROID_KEY_PASSWORD --repo ${BUILD_REPO}
+  sed -n 's/^storePassword=//p' keystore.properties | tr -d '\n' | gh secret set ANDROID_KEYSTORE_PASSWORD --repo Mr-huzhifei/Huzfapi
+  sed -n 's/^keyAlias=//p'      keystore.properties | tr -d '\n' | gh secret set ANDROID_KEY_ALIAS --repo Mr-huzhifei/Huzfapi
+  sed -n 's/^keyPassword=//p'   keystore.properties | tr -d '\n' | gh secret set ANDROID_KEY_PASSWORD --repo Mr-huzhifei/Huzfapi
   rm -f /tmp/ks.b64
-  gh secret list --repo ${BUILD_REPO}   # 只显示名字与更新时间，值读不回来
+  gh secret list --repo Mr-huzhifei/Huzfapi   # 只显示名字与更新时间，值读不回来
   ```
 
   校验密钥本身是否可用：`keytool -list -keystore huzfapi-release.jks -storepass <storePassword>`，应看到与 `keyAlias` 一致的别名 的 `PrivateKeyEntry`。**换密钥的后果**是已安装用户无法覆盖升级（签名不一致），不是重装一遍就好 —— 原密钥丢了等于断了 APK 的升级路径。
 
 ### 8.5 其它
 
-- **APK 构建的两处环境差异**（构建仓库的 `release.yml` 已处理，改这块时别删）：`android/gradle.properties` 里的 `org.gradle.java.home` 是本机 Windows 绝对路径，runner 上要删掉回落 `JAVA_HOME`；`gradle-wrapper.properties` 的 `distributionUrl` 指向腾讯云镜像，runner 在海外要换回官方源。
-- **APK 的产物名由 `mobile/package.json` 的 version 决定**：`Huzfapi-<版本>.apk`，`release.sh` 原样挂上 Release。安装文档六份里写的也是这个名字，改命名规则要连文档一起改。
+- **APK 构建环境**：`mobile-packages.yml` 清除本机 Java 绝对路径，将 Gradle 镜像替换为官方源，在 `android/` 中构建并用 `apksigner` 验证。
+- **APK 命名**：`Huzfapi-<版本>.apk` 取自 `mobile/package.json`。手动任务保留 APK 和校验文件，不会自动挂载到 Release。
 - **推含工作流改动的提交会被拒**：报错 `refusing to allow an OAuth App to create or update workflow ... without workflow scope`。解决：`gh auth switch --user <账号>` 切到目标账号，再 `gh auth refresh --scopes workflow` 授权一次。注意 `gh auth refresh` **没有 `--user` 参数**，它只作用于当前活动账号；不先 switch 就会出现「浏览器里授权的是 A，refresh 的是 B」的报错。
 - **一次推超过 3 个 tag 不会全部触发构建**：GitHub 规定单次 `git push` 携带超过 3 个标签时会跳过 `on: push: tags:` 自动工作流。批量发多个单包插件时按 ≤ 3 个分批推（或使用 `scripts/release-plugins.mjs push-tags --yes`）。
 - **切勿用 `git add .` 把本机工具目录带入提交**：若根目录存在 `.antigravitycli/` 等工具/IDE 运行目录或本地链接，提交前用 `git status --short` 核对并显式 `git add` 源码目录，或使用 `scripts/prepare-release.mjs` 先做干净检查。
