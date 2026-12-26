@@ -7,7 +7,7 @@ if [[ -f ${BASH_SOURCE[0]} && ${HUZFAPI_FORCE_REMOTE:-0} != 1 ]]; then
   local_script=$(dirname -- "${BASH_SOURCE[0]}")/../install-docker.sh
   if [[ -f $local_script ]]; then exec bash "$local_script" "$@"; fi
 fi
-base=${HUZFAPI_INSTALL_URL:-https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/beta}
+base=${HUZFAPI_INSTALL_URL:-https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/main}
 tmp=$(mktemp)
 trap 'rm -f -- "$tmp"' EXIT
 curl --proto '=https' --proto-redir '=https' -fLsS --retry 3 --connect-timeout 20 "${base%/}/install-docker.sh" -o "$tmp"

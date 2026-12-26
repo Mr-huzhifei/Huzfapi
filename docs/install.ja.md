@@ -102,7 +102,7 @@ Stop-Service Huzfapi
 Linux の root 権限の Bash で実行します。curl、tar、sha256sum、systemd が必要です。amd64 または arm64 を判別し、最新安定版をダウンロードして SHA-256 を検証します。初回に表示されるランダムな管理者パスワードを保存し、すぐに変更してください。再実行するとデータと設定を保持したまま更新します。
 
 ```bash
-bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/beta/install-linux.sh)
+bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/main/install-linux.sh)
 ```
 
 再実行時の `--bind` と `--port` には設定済みの値を指定してください。変更する場合は `/etc/huzfapi/huzfapi.env` を編集し、サービスを再起動してください。
@@ -194,12 +194,12 @@ Linux では `/etc/huzfapi/huzfapi.env` に、Windows ではサービスのレ�
 
 ### Linux の簡単セットアップ（いずれかを選択）
 
-root 権限の Bash で実行します。curl、Git、Docker Compose が必要です。Docker がない場合は `--install-docker` を追加できます。`beta` のスクリプトは最新安定版の SHA-256 を検証して軽量イメージを作成します。ソースからビルドするには `--build` を指定します。初回の管理者パスワードは一度だけ表示されます。すぐに変更してください。既存のパスワードは保持されます。
+root 権限の Bash で実行します。curl、Git、Docker Compose が必要です。Docker がない場合は `--install-docker` を追加できます。`main` のスクリプトは最新安定版の SHA-256 を検証して軽量イメージを作成します。ソースからビルドするには `--build` を指定します。初回の管理者パスワードは一度だけ表示されます。すぐに変更してください。既存のパスワードは保持されます。
 
 #### Docker に直接接続
 
 ```bash
-bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/beta/install-docker.sh)
+bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/main/install-docker.sh)
 ```
 
 既定のディレクトリは `/opt/huzfapi-docker` です。`http://<サーバーIP>:3065/` を開きます。`--bind 127.0.0.1 --port 13065` で接続を制限できます。公開時は HTTPS を使用してください。
@@ -207,7 +207,7 @@ bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/beta/inst
 #### Docker と Caddy リバースプロキシ
 
 ```bash
-bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/beta/install-proxy.sh) --domain api.example.com
+bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/main/install-proxy.sh) --domain api.example.com
 ```
 
 DNS をサーバーに向け、TCP 80 と 443 を開放し、例のドメインを置き換えてください。Caddy が HTTPS 証明書を自動取得し、SSE と WebSocket を転送します。`--domain` を省略すると HTTP のみで、既定は 80 番です。`--http-port 8080` で変更できます。バックエンドの公開先は `127.0.0.1` のみです。宝塔が 80 または 443 を使用中なら次の方法を使います。
@@ -215,7 +215,7 @@ DNS をサーバーに向け、TCP 80 と 443 を開放し、例のドメイン�
 #### 宝塔と Docker
 
 ```bash
-bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/beta/install.sh)
+bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/main/install.sh)
 ```
 
 既定のディレクトリは `/www/wwwroot/huzfapi` です。引数なしでは 3065 番に直接接続します。`--domain api.example.com` を付けるとローカルだけで待ち受け、`baota-reverse-proxy.conf` を生成します。`location /` を対象サイトに設定し、Nginx の設定を検証して再読み込みします。既存サイトは変更されません。配置先を公開サイトのルートにしないでください。

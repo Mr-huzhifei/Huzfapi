@@ -102,7 +102,7 @@ Somente SYSTEM e administradores podem gravar os arquivos do programa. A pasta d
 Execute no Bash como root no Linux com curl, tar, sha256sum e systemd. O script identifica amd64 ou arm64, baixa a versão estável mais recente e verifica o SHA-256. Guarde a senha aleatória do administrador e altere-a imediatamente. Executar novamente atualiza o serviço e preserva os dados e as configurações.
 
 ```bash
-bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/beta/install-linux.sh)
+bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/main/install-linux.sh)
 ```
 
 Ao executar novamente com `--bind` ou `--port`, use os valores salvos. Para alterá-los, edite `/etc/huzfapi/huzfapi.env` e reinicie o serviço.
@@ -194,12 +194,12 @@ No Linux coloque-as em `/etc/huzfapi/huzfapi.env`; no Windows edite a chave de r
 
 ### Implantação no Linux com um comando (escolha uma opção)
 
-Use o Bash como root com curl, Git e Docker Compose. Se o Docker ainda não estiver instalado, acrescente `--install-docker`. Os scripts da branch `beta` verificam o SHA-256 da versão estável mais recente e criam uma imagem leve. Use `--build` para compilar o código-fonte. A senha gerada aparece uma única vez. Altere-a imediatamente. As senhas existentes no banco são mantidas.
+Use o Bash como root com curl, Git e Docker Compose. Se o Docker ainda não estiver instalado, acrescente `--install-docker`. Os scripts da branch `main` verificam o SHA-256 da versão estável mais recente e criam uma imagem leve. Use `--build` para compilar o código-fonte. A senha gerada aparece uma única vez. Altere-a imediatamente. As senhas existentes no banco são mantidas.
 
 #### Docker com acesso direto
 
 ```bash
-bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/beta/install-docker.sh)
+bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/main/install-docker.sh)
 ```
 
 O diretório padrão é `/opt/huzfapi-docker`. Abra `http://<IP-do-servidor>:3065/` ou restrinja o acesso com `--bind 127.0.0.1 --port 13065`. Use HTTPS para acesso público.
@@ -207,7 +207,7 @@ O diretório padrão é `/opt/huzfapi-docker`. Abra `http://<IP-do-servidor>:306
 #### Docker com proxy reverso Caddy
 
 ```bash
-bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/beta/install-proxy.sh) --domain api.example.com
+bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/main/install-proxy.sh) --domain api.example.com
 ```
 
 Aponte o DNS para o servidor, libere as portas TCP 80 e 443 e substitua o domínio de exemplo. O Caddy obtém o certificado HTTPS e encaminha SSE e WebSocket. Sem `--domain`, serve apenas HTTP na porta 80 ou na indicada por `--http-port 8080`. O backend só é publicado em `127.0.0.1`. Se o Baota já usa 80 ou 443, escolha a opção abaixo.
@@ -215,7 +215,7 @@ Aponte o DNS para o servidor, libere as portas TCP 80 e 443 e substitua o domín
 #### Baota com Docker
 
 ```bash
-bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/beta/install.sh)
+bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/main/install.sh)
 ```
 
 O diretório padrão é `/www/wwwroot/huzfapi`. Sem opções, acesse a porta 3065 diretamente. Com `--domain api.example.com`, o backend escuta apenas localmente e o script gera `baota-reverse-proxy.conf`. Insira o bloco `location /` no site, teste e recarregue o Nginx. Os arquivos do site são preservados. Mantenha o diretório de implantação fora da raiz pública.

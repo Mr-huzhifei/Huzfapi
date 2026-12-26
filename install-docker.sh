@@ -28,7 +28,7 @@ HELP
 
 mode=docker
 repo=${HUZFAPI_REPO_URL:-https://github.com/Mr-huzhifei/Huzfapi.git}
-branch=${HUZFAPI_BRANCH:-beta}
+branch=${HUZFAPI_BRANCH:-main}
 dir=${HUZFAPI_DIR:-}
 port=${HUZFAPI_HOST_PORT:-}
 bind=${HUZFAPI_BIND_ADDRESS:-}

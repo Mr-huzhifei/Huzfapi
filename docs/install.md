@@ -107,7 +107,7 @@ Stop-Service Huzfapi
 在 Linux 的 root Bash 终端执行（需要 curl、tar、sha256sum 和 systemd）。脚本自动识别 amd64 或 arm64，下载最新稳定版并校验 SHA-256。首次安装生成随机管理员密码，请保存并立即改密。重复执行升级程序，保留已有配置和数据。
 
 ```bash
-bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/beta/install-linux.sh)
+bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/main/install-linux.sh)
 ```
 
 如重复指定 `--bind` 或 `--port`，其值必须与已有配置一致。若要更改，请编辑 `/etc/huzfapi/huzfapi.env` 并重启服务。
@@ -206,12 +206,12 @@ Linux 写在 `/etc/huzfapi/huzfapi.env`；Windows 改服务注册表的
 
 ### Linux 一键部署（任选一种）
 
-用 root 的 Bash 运行，需要 curl、Git 和 Docker Compose。已有 Git 和 curl 但没有 Docker 时，可加 `--install-docker`。脚本来自 `beta`，默认安装最新稳定版，校验 SHA-256 后构建轻量镜像。`--build` 改为编译仓库源码。首次生成的管理员密码只显示一次，请立即改密。已有数据库的密码不会被重置。
+用 root 的 Bash 运行，需要 curl、Git 和 Docker Compose。已有 Git 和 curl 但没有 Docker 时，可加 `--install-docker`。脚本来自 `main`，默认安装最新稳定版，校验 SHA-256 后构建轻量镜像。`--build` 改为编译仓库源码。首次生成的管理员密码只显示一次，请立即改密。已有数据库的密码不会被重置。
 
 #### Docker 直连
 
 ```bash
-bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/beta/install-docker.sh)
+bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/main/install-docker.sh)
 ```
 
 默认目录为 `/opt/huzfapi-docker`，通过 `http://<服务器IP>:3065/` 访问。可用 `--bind 127.0.0.1 --port 13065` 限制访问。公网请使用 HTTPS。
@@ -219,7 +219,7 @@ bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/beta/inst
 #### Docker + Caddy 反向代理
 
 ```bash
-bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/beta/install-proxy.sh) --domain api.example.com
+bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/main/install-proxy.sh) --domain api.example.com
 ```
 
 先将域名解析到服务器，开放 TCP 80 和 443，替换示例域名。Caddy 自动申请 HTTPS 证书并转发 SSE 和 WebSocket。省略 `--domain` 时只提供 HTTP，默认 80 端口，可加 `--http-port 8080`。后端仅映射到 `127.0.0.1`。如果 80 或 443 已被宝塔占用，请改用下面的入口。
@@ -227,7 +227,7 @@ bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/beta/inst
 #### 宝塔 Docker
 
 ```bash
-bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/beta/install.sh)
+bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/main/install.sh)
 ```
 
 默认目录为 `/www/wwwroot/huzfapi`。不加参数时直连 3065。加 `--domain api.example.com` 后，后端仅绑定本机并生成 `baota-reverse-proxy.conf`。将其中的 `location /` 放入对应站点，检查并重载 Nginx。脚本不会改写站点。不要把部署目录作为公开的静态网站根目录。

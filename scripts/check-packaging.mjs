@@ -54,7 +54,7 @@ for (const file of [
 for (const locale of ['', '.en', '.zh-Hant', '.ja', '.ko', '.pt-BR']) {
   const doc = read(`docs/install${locale}.md`)
   for (const script of ['install.sh', 'install-linux.sh', 'install-docker.sh', 'install-proxy.sh']) {
-    assert(doc.includes(`/Mr-huzhifei/Huzfapi/beta/${script})`), `install${locale}.md 缺少 ${script} 入口`)
+    assert(doc.includes(`/Mr-huzhifei/Huzfapi/main/${script})`), `install${locale}.md 缺少 ${script} 入口`)
   }
 }
 assert(build.includes('huzfapi-server-linux-${{ matrix.arch }}.tar.gz'), 'Linux 服务端包名未统一')

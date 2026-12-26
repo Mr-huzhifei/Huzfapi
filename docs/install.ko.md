@@ -102,7 +102,7 @@ Stop-Service Huzfapi
 Linux의 root Bash에서 실행합니다. curl, tar, sha256sum, systemd가 필요합니다. amd64 또는 arm64를 감지해 최신 안정 버전을 받고 SHA-256을 검증합니다. 처음 표시되는 임의의 관리자 암호를 저장하고 즉시 변경하세요. 다시 실행하면 데이터와 설정을 유지하면서 업그레이드합니다.
 
 ```bash
-bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/beta/install-linux.sh)
+bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/main/install-linux.sh)
 ```
 
 다시 실행할 때 `--bind` 또는 `--port`를 지정하면 저장된 값과 일치해야 합니다. 변경하려면 `/etc/huzfapi/huzfapi.env`를 편집하고 서비스를 다시 시작하세요.
@@ -194,12 +194,12 @@ Linux 에서는 `/etc/huzfapi/huzfapi.env` 에, Windows 에서는 서비스 레�
 
 ### Linux 간편 배포 방식 선택
 
-root Bash에서 실행합니다. curl, Git, Docker Compose가 필요합니다. Docker가 없으면 `--install-docker`를 추가하세요. `beta`의 스크립트는 최신 안정 버전의 SHA-256을 확인하고 경량 이미지를 빌드합니다. 소스에서 빌드하려면 `--build`를 사용하세요. 처음 생성된 관리자 암호는 한 번만 표시됩니다. 즉시 변경하세요. 기존 데이터베이스의 암호는 유지됩니다.
+root Bash에서 실행합니다. curl, Git, Docker Compose가 필요합니다. Docker가 없으면 `--install-docker`를 추가하세요. `main`의 스크립트는 최신 안정 버전의 SHA-256을 확인하고 경량 이미지를 빌드합니다. 소스에서 빌드하려면 `--build`를 사용하세요. 처음 생성된 관리자 암호는 한 번만 표시됩니다. 즉시 변경하세요. 기존 데이터베이스의 암호는 유지됩니다.
 
 #### Docker 직접 연결
 
 ```bash
-bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/beta/install-docker.sh)
+bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/main/install-docker.sh)
 ```
 
 기본 디렉터리는 `/opt/huzfapi-docker`입니다. `http://<서버IP>:3065/`로 접속합니다. `--bind 127.0.0.1 --port 13065`로 접근을 제한할 수 있습니다. 공개 서비스에는 HTTPS를 사용하세요.
@@ -207,7 +207,7 @@ bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/beta/inst
 #### Docker와 Caddy 역방향 프록시
 
 ```bash
-bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/beta/install-proxy.sh) --domain api.example.com
+bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/main/install-proxy.sh) --domain api.example.com
 ```
 
 도메인이 서버를 가리키도록 DNS를 설정하고 TCP 80, 443 포트를 연 뒤 예시 도메인을 바꾸세요. Caddy가 HTTPS 인증서를 자동으로 발급받고 SSE와 WebSocket을 전달합니다. `--domain`을 생략하면 HTTP만 제공하며 기본 80 포트는 `--http-port 8080`으로 변경할 수 있습니다. 백엔드는 `127.0.0.1`에만 연결됩니다. Baota가 80 또는 443을 사용 중이면 아래 방식을 선택하세요.
@@ -215,7 +215,7 @@ bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/beta/inst
 #### Baota와 Docker
 
 ```bash
-bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/beta/install.sh)
+bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/main/install.sh)
 ```
 
 기본 디렉터리는 `/www/wwwroot/huzfapi`입니다. 옵션 없이 실행하면 3065로 직접 접속합니다. `--domain api.example.com`을 추가하면 백엔드를 로컬로 제한하고 `baota-reverse-proxy.conf`를 생성합니다. 해당 사이트에 `location /` 블록을 넣고 Nginx를 검사한 후 다시 로드하세요. 스크립트는 기존 사이트를 변경하지 않습니다. 배포 디렉터리를 공개 웹 루트로 사용하지 마세요.

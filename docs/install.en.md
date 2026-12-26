@@ -102,7 +102,7 @@ Only SYSTEM and administrators can write program files. Update work files are un
 Run in a root Bash shell on Linux with curl, tar, sha256sum and systemd. The script detects amd64 or arm64, downloads the latest stable release and checks its SHA-256 digest. Save the random administrator password and change it immediately. Running the command again upgrades the service and preserves data and settings.
 
 ```bash
-bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/beta/install-linux.sh)
+bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/main/install-linux.sh)
 ```
 
 When rerunning with `--bind` or `--port`, use the saved values. To change them, edit `/etc/huzfapi/huzfapi.env` and restart the service.
@@ -194,12 +194,12 @@ On Linux put them in `/etc/huzfapi/huzfapi.env`; on Windows edit the service reg
 
 ### One-command Linux deployments (choose one)
 
-Use a root Bash shell with curl, Git and Docker Compose. If Docker is missing, add `--install-docker`. The scripts on `beta` verify the latest stable release with SHA-256 and build a lightweight image. Use `--build` to compile from source. Save the generated administrator password shown once and change it immediately. Existing database passwords are preserved.
+Use a root Bash shell with curl, Git and Docker Compose. If Docker is missing, add `--install-docker`. The scripts on `main` verify the latest stable release with SHA-256 and build a lightweight image. Use `--build` to compile from source. Save the generated administrator password shown once and change it immediately. Existing database passwords are preserved.
 
 #### Direct Docker access
 
 ```bash
-bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/beta/install-docker.sh)
+bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/main/install-docker.sh)
 ```
 
 The default directory is `/opt/huzfapi-docker`. Open `http://<server-IP>:3065/` or restrict access with `--bind 127.0.0.1 --port 13065`. Use HTTPS for public access.
@@ -207,7 +207,7 @@ The default directory is `/opt/huzfapi-docker`. Open `http://<server-IP>:3065/` 
 #### Docker with a Caddy reverse proxy
 
 ```bash
-bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/beta/install-proxy.sh) --domain api.example.com
+bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/main/install-proxy.sh) --domain api.example.com
 ```
 
 Point DNS to the server, open TCP ports 80 and 443 and replace the example domain. Caddy obtains an HTTPS certificate and forwards SSE and WebSocket traffic. Omitting `--domain` enables plain HTTP only on port 80 or `--http-port 8080`. The backend is published on `127.0.0.1` only. If Baota already uses 80 or 443, use the next option.
@@ -215,7 +215,7 @@ Point DNS to the server, open TCP ports 80 and 443 and replace the example domai
 #### Baota with Docker
 
 ```bash
-bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/beta/install.sh)
+bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/main/install.sh)
 ```
 
 The default directory is `/www/wwwroot/huzfapi`. With no options, access port 3065 directly. Add `--domain api.example.com` to bind the backend to loopback and generate `baota-reverse-proxy.conf`. Put the `location /` block in your site, test and reload Nginx. The script leaves site files untouched. Keep the deployment directory outside the public document root.
