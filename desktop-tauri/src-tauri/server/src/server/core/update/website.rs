@@ -101,7 +101,9 @@ fn percent_decode_segment(value: &str) -> Option<String> {
 fn magpie_url_parts(url: &url::Url) -> bool {
     let origin = url.origin().ascii_serialization();
     (origin == MAGPIE_ORIGIN
-        && (url.path().starts_with("/api/plugins/") || url.path().starts_with("/downloads/plugins/")))
+        && (url.path().starts_with("/api/plugins/")
+            || url.path().starts_with("/downloads/plugins/")
+            || url.path().starts_with("/plugin-assets/")))
         || (origin == MAGPIE_CDN_ORIGIN
             && (url.path().starts_with("/agent2api/feeds/community/")
                 || url.path().starts_with("/agent2api/feeds/plugins/")
@@ -187,6 +189,9 @@ pub fn download_url(value: &str) -> bool {
             url.path().starts_with("/huzfapi/installers/") || url.path().starts_with("/huzfapi/plugins/")
         } else if origin == GITHUB_ORIGIN {
             url.path().starts_with(&format!("/{RELEASES_REPO}/releases/download/"))
+        } else if origin == MAGPIE_ORIGIN {
+            url.path().starts_with("/downloads/plugins/")
+                || url.path().starts_with("/api/plugins/")
         } else {
             github_cdn
         };
@@ -198,21 +203,24 @@ pub fn plugin_download_url(value: &str) -> bool {
     trusted_url(value) && url::Url::parse(value).is_ok_and(|url| {
         let origin = url.origin().ascii_serialization();
         let valid_path = (origin == ORIGIN && url.path().starts_with("/downloads/plugins/"))
-            || (origin == CDN_ORIGIN && url.path().starts_with("/huzfapi/plugins/"));
+            || (origin == CDN_ORIGIN && url.path().starts_with("/huzfapi/plugins/"))
+            || (origin == MAGPIE_ORIGIN
+                && (url.path().starts_with("/downloads/plugins/") || url.path().starts_with("/api/plugins/")))
+            || (origin == MAGPIE_CDN_ORIGIN && url.path().starts_with("/agent2api/plugins/"));
         valid_path && url.query().is_none()
     })
 }
 
 pub fn community_wasm_download_url(value: &str) -> bool {
     trusted_url(value) && url::Url::parse(value).is_ok_and(|url| {
-        url.origin().ascii_serialization() == ORIGIN
+        (url.origin().ascii_serialization() == ORIGIN || url.origin().ascii_serialization() == MAGPIE_ORIGIN)
             && url.path() == "/api/plugins/community-wasm/download"
     })
 }
 
 pub fn community_plugins_download_url(value: &str) -> bool {
     trusted_url(value) && url::Url::parse(value).is_ok_and(|url| {
-        url.origin().ascii_serialization() == ORIGIN
+        (url.origin().ascii_serialization() == ORIGIN || url.origin().ascii_serialization() == MAGPIE_ORIGIN)
             && matches!(
                 url.path(),
                 "/api/plugins/community-plugins/download" | "/api/plugins/community-wasm/download"
@@ -225,7 +233,8 @@ pub fn release_page(value: &str) -> String {
         let origin = url.origin().ascii_serialization();
         let trusted = (origin == GITHUB_ORIGIN
             && url.path().starts_with(&format!("/{RELEASES_REPO}/releases/")))
-            || (origin == ORIGIN && site_configured());
+            || (origin == ORIGIN && site_configured())
+            || (origin == MAGPIE_ORIGIN && url.path().starts_with("/plugins"));
         trusted
             && url.username().is_empty()
             && url.password().is_none()
@@ -245,6 +254,10 @@ pub fn plugin_url(value: &str, id: &str, tag: &str, name: &str) -> bool {
             ["huzfapi", "plugins", pid, ptag, hash, pname]
                 if *pid == id && *ptag == tag && is_sha256_hex(hash) && *pname == name
         );
+    }
+    if url.origin().ascii_serialization() == MAGPIE_ORIGIN {
+        let component = |text: &str| url::form_urlencoded::byte_serialize(text.as_bytes()).collect::<String>();
+        return url.path() == format!("/downloads/plugins/{}/{}/{}", component(id), component(tag), component(name));
     }
     let component = |text: &str| url::form_urlencoded::byte_serialize(text.as_bytes()).collect::<String>();
     url.path() == format!("/downloads/plugins/{}/{}/{}", component(id), component(tag), component(name))
@@ -388,6 +401,8 @@ pub async fn fetch_bytes(value: &str, limit: usize) -> Result<Vec<u8>, UpdateErr
         } else if origin == CDN_ORIGIN {
             (url.path().starts_with("/advertisements/") || url.path().starts_with("/huzfapi/community-icons/"))
                 && url.query().is_none()
+        } else if origin == MAGPIE_ORIGIN {
+            url.path().starts_with("/plugin-assets/") && url.query().is_none()
         } else if origin == MAGPIE_CDN_ORIGIN {
             url.path().starts_with("/agent2api/community-icons/") && url.query().is_none()
         } else {
@@ -471,6 +486,19 @@ mod tests {
         assert!(api_url(CDN_COMMUNITY_PLUGINS_CATALOG_URL));
         assert!(api_url(API_COMMUNITY_WASM_CATALOG_URL));
         assert!(api_url(API_COMMUNITY_PLUGINS_CATALOG_URL));
+        assert!(download_url(
+            "https://agent2api.dev/downloads/plugins/agent2api-wasm-commandcode/wasm-commandcode-v0.1.3/agent2api-wasm-commandcode-0.1.3-wasm32-unknown-unknown.zip"
+        ));
+        assert!(plugin_url(
+            "https://agent2api.dev/downloads/plugins/agent2api-wasm-commandcode/wasm-commandcode-v0.1.3/agent2api-wasm-commandcode-0.1.3-wasm32-unknown-unknown.zip",
+            "agent2api-wasm-commandcode",
+            "wasm-commandcode-v0.1.3",
+            "agent2api-wasm-commandcode-0.1.3-wasm32-unknown-unknown.zip",
+        ));
+        assert!(community_plugins_download_url(
+            "https://agent2api.dev/api/plugins/community-plugins/download?repo=owner%2Frepo&tag=v1&asset=demo.zip"
+        ));
+        assert!(trusted_url("https://agent2api.dev/plugin-assets/demo.png"));
         assert!(magpie_download_url(
             "https://agent2api.dev/downloads/plugins/demo/v1/demo-wasm32-unknown-unknown.zip"
         ));
@@ -516,7 +544,8 @@ mod tests {
             "https://cdn.agent2api.dev/agent2api/plugins/demo/v1/demo.tgz"
         ));
         assert!(!magpie_url("https://agent2api.dev/api/updates/app.json"));
-        assert!(unavailable_site(&url::Url::parse(CDN_PLUGIN_CATALOG_URL).unwrap()));
+        assert!(api_url(CDN_PLUGIN_CATALOG_URL));
+        assert!(!unavailable_site(&url::Url::parse(CDN_PLUGIN_CATALOG_URL).unwrap()));
     }
 
     #[test]

@@ -197,7 +197,13 @@ pub async fn read_store_icon(path: &str) -> Option<String> {
         "svg" if path.starts_with("/plugin-assets/") => "image/svg+xml",
         _ => return None,
     };
-    let target = if is_cdn { path.to_string() } else { format!("{}{path}", website::ORIGIN) };
+    let target = if is_cdn {
+        path.to_string()
+    } else if path.starts_with("/plugin-assets/") && !website::site_configured() {
+        format!("{}{path}", website::MAGPIE_ORIGIN)
+    } else {
+        format!("{}{path}", website::ORIGIN)
+    };
     let bytes = website::fetch_bytes(&target, 2 * 1024 * 1024).await.ok()?;
     if bytes.len() > 2 * 1024 * 1024 {
         return None;
