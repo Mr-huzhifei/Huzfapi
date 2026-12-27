@@ -1,42 +1,57 @@
 <div align="center">
 
+<img src="../desktop-tauri/src-tauri/icons/icon.png" width="72" height="72" alt="" />
+
 # Huzfapi
 
-**An AI routing gateway with Agent client takeover, unifying model APIs and local client configuration**
+Connect multiple AI providers through one gateway. Manage model routing, API keys and local Agent clients in one place.
 
-**English** | [简体中文](./README.zh-CN.md) | [繁體中文](./README.zh-Hant.md) | [日本語](./README.ja.md) | [한국어](./README.ko.md) | [Português (BR)](./README.pt-BR.md)
-
-[![license](https://img.shields.io/badge/license-AGPL--3.0-green)](../LICENSE)
 [![release](https://img.shields.io/github/v/release/Mr-huzhifei/Huzfapi?include_prereleases)](https://github.com/Mr-huzhifei/Huzfapi/releases/latest)
+[![license](https://img.shields.io/badge/license-AGPL--3.0-green)](../LICENSE)
 [![Docker](https://img.shields.io/badge/Docker-Compose-2496ED)](./install.en.md#docker)
 [![Deployment tests](https://github.com/Mr-huzhifei/Huzfapi/actions/workflows/deploy-smoke.yml/badge.svg?branch=main)](https://github.com/Mr-huzhifei/Huzfapi/actions/workflows/deploy-smoke.yml?query=branch%3Amain)
 [![stars](https://img.shields.io/github/stars/Mr-huzhifei/Huzfapi?style=flat&color=yellow)](https://github.com/Mr-huzhifei/Huzfapi/stargazers)
-[![platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Docker-blue)](https://github.com/Mr-huzhifei/Huzfapi/releases/latest)
 
-[🚀 Quick Start](#-quick-start) • [📦 Installation & deployment](./install.en.md) • [✨ Key Features](#-key-features) • [💬 Community & Support](#-community--support) • [🧩 Plugin Development](./plugin-development.md) • [📸 Walkthrough & Screenshots](#-walkthrough--screenshots) • [🔧 Development & Build](#-development--build) • [📜 Usage Notice](#-usage-notice)
+**English** · [简体中文](./README.zh-CN.md) · [繁體中文](./README.zh-Hant.md) · [日本語](./README.ja.md) · [한국어](./README.ko.md) · [Português (BR)](./README.pt-BR.md)
+
+**[Quick start](#-quick-start)**　·　**[Installation](./install.en.md)**　·　**[Wiki (Chinese)](https://github.com/Mr-huzhifei/Huzfapi/wiki)**　·　**[Walkthrough](#-walkthrough--screenshots)**
 
 </div>
 
----
-
-Huzfapi is an **AI routing gateway with Agent client takeover**. It exposes a unified model API for custom AI providers and centralizes account routing, model mapping, gateway keys and request reports. It also manages local Agent clients' connection profiles, including importing, switching and previewing configuration changes.
-
 ## 🚀 Quick start
 
-**One-command Linux setup**
+**One-command Linux setup** · Choose **one** option. Use the copy button in the upper-right corner of its code block.
 
-Run **one command** in a root Bash shell on an AMD64 or ARM64 server. All options require `curl`. For Baota or Docker, also install Git and Docker Compose.
+Run Bash as root on an AMD64 or ARM64 server with `curl`. Baota and Docker also require Git and Docker Compose.
 
-| Deployment | Install command |
-| --- | --- |
-| **Baota panel** | `bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/main/install.sh)` |
-| **Linux with systemd** | `bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/main/install-linux.sh)` |
-| **Docker, direct access** | `bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/main/install-docker.sh)` |
-| **Docker + Caddy (HTTPS)** | `bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/main/install-proxy.sh) --domain api.example.com` |
+**Baota panel** · Deploy Docker in the Baota directory with direct access by default. Choose this if Baota already runs Nginx.
 
-For Caddy, replace `api.example.com` with a domain pointing to your server and keep ports 80 and 443 available. If Baota already runs Nginx, use the first row.
+```bash
+bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/main/install.sh)
+```
 
-Save the administrator password printed on first install and change it after signing in. Open `http://SERVER_IP:3065/` for direct access or `https://your-domain/` with Caddy.
+**Native Linux** · Run the service with systemd, without Docker.
+
+```bash
+bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/main/install-linux.sh)
+```
+
+**Docker direct** · Use Docker Compose and connect on port `3065`.
+
+```bash
+bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/main/install-docker.sh)
+```
+
+**Docker + Caddy** · For automatic HTTPS, replace `api.example.com` with a domain pointing to the server. Make ports 80 and 443 available.
+
+```bash
+bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/main/install-proxy.sh) --domain api.example.com
+```
+
+> [!TIP]
+> **First sign-in** · Sign in as `huzf` with the random password shown in the terminal, then change it immediately.
+>
+> On a trusted network, open `http://SERVER_IP:3065/` for direct access. With Caddy, open `https://your-domain/`.
 
 | Other platforms | Download or open |
 | --- | --- |
@@ -44,7 +59,7 @@ Save the administrator password printed on first install and change it after sig
 | **Windows Server** | [`huzfapi-server-windows-amd64.zip`](https://github.com/Mr-huzhifei/Huzfapi/releases/latest/download/huzfapi-server-windows-amd64.zip) |
 | **Mobile** | Append `/m` to the panel URL and open it in a mobile browser. |
 
-**[Installation, upgrades and troubleshooting](./install.en.md) →**
+[Key Features](#-key-features) · [Community & Support](#-community--support) · [Plugin Development](./plugin-development.md) · [Development & Build](#-development--build) · [Usage Notice](#-usage-notice)
 
 ## ✨ Key Features
 

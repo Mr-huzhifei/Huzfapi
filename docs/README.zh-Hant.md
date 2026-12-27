@@ -1,42 +1,57 @@
 <div align="center">
 
+<img src="../desktop-tauri/src-tauri/icons/icon.png" width="72" height="72" alt="" />
+
 # Huzfapi
 
-**AI 路由閘道 + Agent 客戶端接管，統一管理模型介面與本機客戶端設定**
+以一個閘道連接多個 AI 服務，統一管理模型路由、API 金鑰和本機 Agent 用戶端。
 
-[English](./README.en.md) | [简体中文](./README.zh-CN.md) | **繁體中文** | [日本語](./README.ja.md) | [한국어](./README.ko.md) | [Português (BR)](./README.pt-BR.md)
-
-[![license](https://img.shields.io/badge/license-AGPL--3.0-green)](../LICENSE)
 [![release](https://img.shields.io/github/v/release/Mr-huzhifei/Huzfapi?include_prereleases)](https://github.com/Mr-huzhifei/Huzfapi/releases/latest)
+[![license](https://img.shields.io/badge/license-AGPL--3.0-green)](../LICENSE)
 [![Docker](https://img.shields.io/badge/Docker-Compose-2496ED)](./install.zh-Hant.md#docker)
 [![部署測試](https://github.com/Mr-huzhifei/Huzfapi/actions/workflows/deploy-smoke.yml/badge.svg?branch=main)](https://github.com/Mr-huzhifei/Huzfapi/actions/workflows/deploy-smoke.yml?query=branch%3Amain)
 [![stars](https://img.shields.io/github/stars/Mr-huzhifei/Huzfapi?style=flat&color=yellow)](https://github.com/Mr-huzhifei/Huzfapi/stargazers)
-[![platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Docker-blue)](https://github.com/Mr-huzhifei/Huzfapi/releases/latest)
 
-[🚀 快速開始](#-快速開始) • [📦 安裝與部署](./install.zh-Hant.md) • [✨ 核心特性](#-核心特性) • [💬 社群與支援](#-社群與支援) • [📸 介面預覽與操作手冊](#-介面預覽與操作手冊) • [🔧 開發與建置](#-開發與建置) • [📜 使用聲明](#-使用聲明)
+[English](./README.en.md) · [简体中文](./README.zh-CN.md) · **繁體中文** · [日本語](./README.ja.md) · [한국어](./README.ko.md) · [Português (BR)](./README.pt-BR.md)
+
+**[快速開始](#-快速開始)**　·　**[安裝指南](./install.zh-Hant.md)**　·　**[簡體中文 Wiki](https://github.com/Mr-huzhifei/Huzfapi/wiki)**　·　**[圖文教學](#-介面預覽與操作手冊)**
 
 </div>
 
----
-
-Huzfapi 是一個 **AI 路由閘道 + Agent 客戶端接管**專案。它將自訂 AI 供應商接入統一的模型介面，集中管理帳號選路、模型對應、閘道金鑰與請求報表；同時管理本機 Agent 客戶端的連線設定，支援設定匯入、切換與寫入預覽。
-
 ## 🚀 快速開始
 
-**Linux 一鍵部署**
+**Linux 一鍵部署** · 依環境**只選一種**，按程式碼區塊右上角的按鈕複製完整指令。
 
-在 AMD64 或 ARM64 伺服器上，以 root 身分開啟 Bash，依環境選擇一條指令。各方式都需要 `curl`，寶塔與 Docker 另需 Git 和 Docker Compose。
+請在 AMD64 或 ARM64 伺服器上以 root 身分執行 Bash。各方式皆需 `curl`，寶塔與 Docker 另需 Git 和 Docker Compose。
 
-| 部署方式 | 安裝指令 |
-| --- | --- |
-| **寶塔面板** | `bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/main/install.sh)` |
-| **原生 Linux（systemd）** | `bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/main/install-linux.sh)` |
-| **Docker 直連** | `bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/main/install-docker.sh)` |
-| **Docker + Caddy（HTTPS）** | `bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/main/install-proxy.sh) --domain api.example.com` |
+**寶塔面板** · 適合已用寶塔管理網站的伺服器，預設透過連接埠 `3065` 直接連線。
 
-使用 Caddy 時，請將 `api.example.com` 換成指向伺服器的網域，並確認 80 和 443 連接埠可用。已使用寶塔 Nginx 的伺服器請選第一列。
+```bash
+bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/main/install.sh)
+```
 
-首次安裝請儲存終端機顯示的管理員密碼，登入後立即變更。直連面板網址為 `http://伺服器IP:3065/`，Caddy 使用 `https://你的網域/`。
+**原生 Linux** · 由 systemd 管理服務，無需安裝 Docker。
+
+```bash
+bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/main/install-linux.sh)
+```
+
+**Docker 直連** · 已有 Docker Compose，透過連接埠 `3065` 直接存取。
+
+```bash
+bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/main/install-docker.sh)
+```
+
+**Docker + Caddy** · 自動設定 HTTPS。請將 `api.example.com` 換成已指向伺服器的網域，確認連接埠 80 和 443 可用。
+
+```bash
+bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/main/install-proxy.sh) --domain api.example.com
+```
+
+> [!TIP]
+> **首次登入**　使用預設帳號 `huzf` 和終端機顯示的隨機密碼登入，隨即變更密碼。
+>
+> 直接連線時請在可信任的網路開啟 `http://伺服器IP:3065/`，Caddy 則使用 `https://你的網域/`。
 
 | 其他平台 | 下載或存取 |
 | --- | --- |
@@ -44,7 +59,7 @@ Huzfapi 是一個 **AI 路由閘道 + Agent 客戶端接管**專案。它將自�
 | **Windows Server** | [`huzfapi-server-windows-amd64.zip`](https://github.com/Mr-huzhifei/Huzfapi/releases/latest/download/huzfapi-server-windows-amd64.zip) |
 | **行動裝置** | 用手機瀏覽器開啟面板的 `/m` 頁面。 |
 
-**[查看安裝、升級與疑難排解指南](./install.zh-Hant.md) →**
+[核心特性](#-核心特性) · [社群與支援](#-社群與支援) · [外掛開發](./plugin-development.md) · [開發與建置](#-開發與建置) · [使用聲明](#-使用聲明)
 
 ## ✨ 核心特性
 

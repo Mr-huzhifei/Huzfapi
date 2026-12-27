@@ -1,42 +1,57 @@
 <div align="center">
 
+<img src="../desktop-tauri/src-tauri/icons/icon.png" width="72" height="72" alt="" />
+
 # Huzfapi
 
-**AI 路由网关 + Agent 客户端接管，统一管理模型接口与本机客户端配置**
+一个网关连接多个 AI 服务，统一管理模型路由、API 密钥和本机 Agent 客户端。
 
-[English](./README.en.md) | **简体中文** | [繁體中文](./README.zh-Hant.md) | [日本語](./README.ja.md) | [한국어](./README.ko.md) | [Português (BR)](./README.pt-BR.md)
-
-[![license](https://img.shields.io/badge/license-AGPL--3.0-green)](../LICENSE)
 [![release](https://img.shields.io/github/v/release/Mr-huzhifei/Huzfapi?include_prereleases)](https://github.com/Mr-huzhifei/Huzfapi/releases/latest)
+[![license](https://img.shields.io/badge/license-AGPL--3.0-green)](../LICENSE)
 [![Docker](https://img.shields.io/badge/Docker-Compose-2496ED)](./install.md#docker)
 [![部署测试](https://github.com/Mr-huzhifei/Huzfapi/actions/workflows/deploy-smoke.yml/badge.svg?branch=main)](https://github.com/Mr-huzhifei/Huzfapi/actions/workflows/deploy-smoke.yml?query=branch%3Amain)
 [![stars](https://img.shields.io/github/stars/Mr-huzhifei/Huzfapi?style=flat&color=yellow)](https://github.com/Mr-huzhifei/Huzfapi/stargazers)
-[![platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Docker-blue)](https://github.com/Mr-huzhifei/Huzfapi/releases/latest)
 
-[🚀 快速开始](#-快速开始) • [📦 安装与部署](./install.md) • [✨ 核心特性](#-核心特性) • [💬 社区与支持](#-社区与支持) • [🧩 插件开发](./plugin-development.md) • [📸 界面预览与操作手册](#-界面预览与操作手册) • [🔧 开发与构建](#-开发与构建) • [📜 使用声明](#-使用声明)
+[English](./README.en.md) · **简体中文** · [繁體中文](./README.zh-Hant.md) · [日本語](./README.ja.md) · [한국어](./README.ko.md) · [Português (BR)](./README.pt-BR.md)
+
+**[快速开始](#-快速开始)**　·　**[安装指南](./install.md)**　·　**[中文 Wiki](https://github.com/Mr-huzhifei/Huzfapi/wiki)**　·　**[图文教程](#-界面预览与操作手册)**
 
 </div>
 
----
-
-Huzfapi 是一个 **AI 路由网关 + Agent 客户端接管**项目。它将自定义 AI 提供商接入统一的模型接口，集中管理账号选路、模型映射、网关密钥和请求报表；同时管理本机 Agent 客户端的连接配置，支持配置导入、切换与写入预览。
-
 ## 🚀 快速开始
 
-**Linux 一键部署**
+**Linux 一键部署** · 按服务器环境选一种，点击代码框右上角复制命令。
 
-在 AMD64 或 ARM64 服务器上，以 root 身份打开 Bash，按环境选择一条命令。请先安装 `curl`。宝塔和 Docker 部署还需 Git 和 Docker Compose。
+在 AMD64 或 ARM64 服务器上用 root 运行 Bash。请先安装 `curl`，宝塔和 Docker 还需要 Git 与 Docker Compose。
 
-| 部署方式 | 安装命令 |
-| --- | --- |
-| **宝塔面板** | `bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/main/install.sh)` |
-| **原生 Linux（systemd）** | `bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/main/install-linux.sh)` |
-| **Docker 直连** | `bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/main/install-docker.sh)` |
-| **Docker + Caddy（HTTPS）** | `bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/main/install-proxy.sh) --domain api.example.com` |
+**宝塔面板** · 适合已用宝塔管理 Nginx 的服务器，默认通过 `3065` 端口直连。
 
-使用 Caddy 时，请将 `api.example.com` 换成指向服务器的域名，并确保 80 和 443 端口可用。如果宝塔已在运行 Nginx，请选「宝塔面板」。
+```bash
+bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/main/install.sh)
+```
 
-首次安装请保存终端显示的管理员密码，登录后立即修改。直连面板地址为 `http://服务器IP:3065/`，Caddy 使用 `https://你的域名/`。
+**原生 Linux** · 由 systemd 管理服务，无需安装 Docker。
+
+```bash
+bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/main/install-linux.sh)
+```
+
+**Docker 直连** · 使用 Docker Compose 部署，通过 `3065` 端口访问。
+
+```bash
+bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/main/install-docker.sh)
+```
+
+**Docker + Caddy** · 自动 HTTPS。请将 `api.example.com` 换成已解析到服务器的域名，确保 80 和 443 端口可用。
+
+```bash
+bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/main/install-proxy.sh) --domain api.example.com
+```
+
+> [!TIP]
+> **首次登录**　使用默认账号 `huzf` 和终端显示的随机密码，登录后立即改密。
+>
+> 直连请在可信网络打开 `http://服务器IP:3065/`，Caddy 使用 `https://你的域名/`。 [接入第一个客户端 →](https://github.com/Mr-huzhifei/Huzfapi/wiki/首次接入)
 
 | 其他平台 | 下载或访问 |
 | --- | --- |
@@ -44,7 +59,7 @@ Huzfapi 是一个 **AI 路由网关 + Agent 客户端接管**项目。它将自�
 | **Windows Server** | [`huzfapi-server-windows-amd64.zip`](https://github.com/Mr-huzhifei/Huzfapi/releases/latest/download/huzfapi-server-windows-amd64.zip) |
 | **手机端** | 用手机浏览器打开面板的 `/m` 页面。 |
 
-**[查看安装、升级与排错指南](./install.md) →**
+[核心特性](#-核心特性) · [社区与支持](#-社区与支持) · [插件开发](./plugin-development.md) · [开发与构建](#-开发与构建) · [使用声明](#-使用声明)
 
 ## ✨ 核心特性
 

@@ -1,42 +1,57 @@
 <div align="center">
 
+<img src="../desktop-tauri/src-tauri/icons/icon.png" width="72" height="72" alt="" />
+
 # Huzfapi
 
-**AI ルーティングゲートウェイ + Agent クライアント設定管理で、モデル API とローカル設定を統合**
+複数の AI サービスを 1 つのゲートウェイに接続し、モデルのルーティング、API キー、ローカルの Agent クライアントをまとめて管理します。
 
-[English](./README.en.md) | [简体中文](./README.zh-CN.md) | [繁體中文](./README.zh-Hant.md) | **日本語** | [한국어](./README.ko.md) | [Português (BR)](./README.pt-BR.md)
-
-[![license](https://img.shields.io/badge/license-AGPL--3.0-green)](../LICENSE)
 [![release](https://img.shields.io/github/v/release/Mr-huzhifei/Huzfapi?include_prereleases)](https://github.com/Mr-huzhifei/Huzfapi/releases/latest)
+[![license](https://img.shields.io/badge/license-AGPL--3.0-green)](../LICENSE)
 [![Docker](https://img.shields.io/badge/Docker-Compose-2496ED)](./install.ja.md#docker)
 [![デプロイテスト](https://github.com/Mr-huzhifei/Huzfapi/actions/workflows/deploy-smoke.yml/badge.svg?branch=main)](https://github.com/Mr-huzhifei/Huzfapi/actions/workflows/deploy-smoke.yml?query=branch%3Amain)
 [![stars](https://img.shields.io/github/stars/Mr-huzhifei/Huzfapi?style=flat&color=yellow)](https://github.com/Mr-huzhifei/Huzfapi/stargazers)
-[![platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Docker-blue)](https://github.com/Mr-huzhifei/Huzfapi/releases/latest)
 
-[🚀 クイックスタート](#-クイックスタート) • [📦 インストールとデプロイ](./install.ja.md) • [✨ 主な機能](#-主な機能) • [💬 コミュニティとサポート](#-コミュニティとサポート) • [📸 操作ガイド＆画面プレビュー](#-操作ガイド画面プレビュー) • [🔧 開発とビルド](#-開発とビルド) • [📜 使用に関する告知](#-使用に関する告知)
+[English](./README.en.md) · [简体中文](./README.zh-CN.md) · [繁體中文](./README.zh-Hant.md) · **日本語** · [한국어](./README.ko.md) · [Português (BR)](./README.pt-BR.md)
+
+**[クイックスタート](#-クイックスタート)**　·　**[インストール](./install.ja.md)**　·　**[Wiki（中国語）](https://github.com/Mr-huzhifei/Huzfapi/wiki)**　·　**[操作ガイド](#-操作ガイド画面プレビュー)**
 
 </div>
 
----
-
-Huzfapi は **AI ルーティングゲートウェイと Agent クライアント設定管理**のプロジェクトです。カスタム AI プロバイダーを統一 API に接続し、アカウントのルーティング、モデルマッピング、ゲートウェイキー、リクエストレポートを集中管理します。ローカル Agent クライアントの接続プロファイルのインポート、切り替え、書き込みプレビューにも対応します。
-
 ## 🚀 クイックスタート
 
-**Linux のワンコマンド導入**
+**Linux のワンコマンド導入** · 環境に合う方法を **1 つだけ** 選び、コード欄の右上にあるボタンでコピーします。
 
-AMD64 または ARM64 のサーバーで、root 権限の Bash から**いずれか 1 つ**を実行します。すべての方法で `curl` が必要です。宝塔と Docker では Git と Docker Compose も必要です。
+AMD64 または ARM64 のサーバーで root 権限の Bash を使います。全方式で `curl`、宝塔と Docker では Git と Docker Compose も必要です。
 
-| 導入方法 | インストールコマンド |
-| --- | --- |
-| **宝塔パネル** | `bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/main/install.sh)` |
-| **Linux（systemd）** | `bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/main/install-linux.sh)` |
-| **Docker に直接接続** | `bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/main/install-docker.sh)` |
-| **Docker + Caddy（HTTPS）** | `bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/main/install-proxy.sh) --domain api.example.com` |
+**宝塔パネル** · 宝塔で Nginx を使用中の場合に適しています。宝塔のディレクトリに Docker で導入し、既定では直接接続します。
 
-Caddy を使う場合は、`api.example.com` をサーバーに向けたドメインに置き換え、ポート 80 と 443 を空けてください。宝塔の Nginx を使用中の場合は 1 行目を選びます。
+```bash
+bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/main/install.sh)
+```
 
-初回に表示される管理者パスワードを保存し、ログイン後すぐに変更してください。直接接続する場合は `http://サーバーIP:3065/`、Caddy の場合は `https://自分のドメイン/` を開きます。
+**Linux ネイティブ** · Docker を使わずに systemd でサービスを管理します。
+
+```bash
+bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/main/install-linux.sh)
+```
+
+**Docker 直接接続** · Docker Compose で起動し、ポート `3065` に接続します。
+
+```bash
+bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/main/install-docker.sh)
+```
+
+**Docker + Caddy** · HTTPS を自動設定します。`api.example.com` をサーバーに向けたドメインに置き換え、ポート 80 と 443 を空けてください。
+
+```bash
+bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/main/install-proxy.sh) --domain api.example.com
+```
+
+> [!TIP]
+> **初回ログイン** · 既定のユーザー名 `huzf` と端末に表示されるランダムなパスワードでログインし、すぐにパスワードを変更してください。
+>
+> 直接接続する場合は信頼できるネットワークで `http://サーバーIP:3065/`、Caddy の場合は `https://自分のドメイン/` を開きます。
 
 | その他の環境 | ダウンロードとアクセス |
 | --- | --- |
@@ -44,7 +59,7 @@ Caddy を使う場合は、`api.example.com` をサーバーに向けたドメ�
 | **Windows Server** | [`huzfapi-server-windows-amd64.zip`](https://github.com/Mr-huzhifei/Huzfapi/releases/latest/download/huzfapi-server-windows-amd64.zip) |
 | **モバイル** | 管理画面の URL の末尾に `/m` を付けて、スマートフォンのブラウザーで開きます。 |
 
-**[インストール、更新、トラブルシューティングのガイド](./install.ja.md) →**
+[主な機能](#-主な機能) · [コミュニティとサポート](#-コミュニティとサポート) · [プラグイン開発](./plugin-development.md) · [開発とビルド](#-開発とビルド) · [使用に関する告知](#-使用に関する告知)
 
 ## ✨ 主な機能
 

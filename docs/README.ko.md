@@ -1,42 +1,57 @@
 <div align="center">
 
+<img src="../desktop-tauri/src-tauri/icons/icon.png" width="72" height="72" alt="" />
+
 # Huzfapi
 
-**AI 라우팅 게이트웨이 + Agent 클라이언트 설정 관리로 모델 API와 로컬 설정을 통합**
+하나의 게이트웨이로 여러 AI 서비스에 연결하고 모델 라우팅, API 키, 로컬 Agent 클라이언트를 한곳에서 관리하세요.
 
-[English](./README.en.md) | [简体中文](./README.zh-CN.md) | [繁體中文](./README.zh-Hant.md) | [日本語](./README.ja.md) | **한국어** | [Português (BR)](./README.pt-BR.md)
-
-[![license](https://img.shields.io/badge/license-AGPL--3.0-green)](../LICENSE)
 [![release](https://img.shields.io/github/v/release/Mr-huzhifei/Huzfapi?include_prereleases)](https://github.com/Mr-huzhifei/Huzfapi/releases/latest)
+[![license](https://img.shields.io/badge/license-AGPL--3.0-green)](../LICENSE)
 [![Docker](https://img.shields.io/badge/Docker-Compose-2496ED)](./install.ko.md#docker)
 [![배포 테스트](https://github.com/Mr-huzhifei/Huzfapi/actions/workflows/deploy-smoke.yml/badge.svg?branch=main)](https://github.com/Mr-huzhifei/Huzfapi/actions/workflows/deploy-smoke.yml?query=branch%3Amain)
 [![stars](https://img.shields.io/github/stars/Mr-huzhifei/Huzfapi?style=flat&color=yellow)](https://github.com/Mr-huzhifei/Huzfapi/stargazers)
-[![platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Docker-blue)](https://github.com/Mr-huzhifei/Huzfapi/releases/latest)
 
-[🚀 빠른 시작](#-빠른-시작) • [📦 설치와 배포](./install.ko.md) • [✨ 핵심 기능](#-핵심-기능) • [💬 커뮤니티 및 지원](#-커뮤니티-및-지원) • [📸 사용 매뉴얼 & 화면 미리보기](#-사용-매뉴얼--화면-미리보기) • [🔧 개발 및 빌드](#-개발-및-빌드) • [📜 사용 고지](#-사용-고지)
+[English](./README.en.md) · [简体中文](./README.zh-CN.md) · [繁體中文](./README.zh-Hant.md) · [日本語](./README.ja.md) · **한국어** · [Português (BR)](./README.pt-BR.md)
+
+**[빠른 시작](#-빠른-시작)**　·　**[설치 가이드](./install.ko.md)**　·　**[Wiki(중국어)](https://github.com/Mr-huzhifei/Huzfapi/wiki)**　·　**[사용 안내](#-사용-매뉴얼--화면-미리보기)**
 
 </div>
 
----
-
-Huzfapi는 **AI 라우팅 게이트웨이와 Agent 클라이언트 설정 관리** 프로젝트입니다. 사용자 지정 AI 공급자를 통합 모델 API에 연결하고 계정 라우팅, 모델 매핑, 게이트웨이 키와 요청 리포트를 한곳에서 관리합니다. 로컬 Agent 클라이언트의 연결 프로필 가져오기, 전환, 쓰기 미리보기도 지원합니다.
-
 ## 🚀 빠른 시작
 
-**Linux 한 줄 설치**
+**Linux 한 줄 설치** · 환경에 맞는 방법을 **하나만** 선택하고 코드 블록 오른쪽 위의 복사 버튼을 누르세요.
 
-AMD64 또는 ARM64 서버에서 root 권한으로 Bash를 열고 **명령 하나만** 실행하세요. 모든 방식에 `curl`이 필요합니다. Baota와 Docker에는 Git과 Docker Compose도 필요합니다.
+AMD64 또는 ARM64 서버에서 root 권한으로 Bash를 실행하세요. 모든 방식에 `curl`이 필요하며 Baota와 Docker에는 Git과 Docker Compose도 필요합니다.
 
-| 배포 방식 | 설치 명령 |
-| --- | --- |
-| **Baota 패널** | `bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/main/install.sh)` |
-| **Linux 기본 설치(systemd)** | `bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/main/install-linux.sh)` |
-| **Docker 직접 연결** | `bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/main/install-docker.sh)` |
-| **Docker + Caddy(HTTPS)** | `bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/main/install-proxy.sh) --domain api.example.com` |
+**Baota 패널** · Baota에서 Nginx를 사용 중인 경우에 적합합니다. Baota 디렉터리에 Docker로 설치하며 기본값은 직접 연결입니다.
 
-Caddy를 사용하려면 `api.example.com`을 서버를 가리키는 도메인으로 바꾸고 80번과 443번 포트를 비워 두세요. Baota에서 이미 Nginx를 사용 중이면 첫 번째 행을 선택하세요.
+```bash
+bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/main/install.sh)
+```
 
-처음 설치할 때 터미널에 표시된 관리자 암호를 저장하고 로그인 후 즉시 변경하세요. 직접 연결할 때는 `http://서버IP:3065/`, Caddy를 사용할 때는 `https://내도메인/`을 여세요.
+**Linux 기본 설치** · Docker 없이 systemd로 서비스를 관리합니다.
+
+```bash
+bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/main/install-linux.sh)
+```
+
+**Docker 직접 연결** · Docker Compose로 실행하고 `3065` 포트로 접속합니다.
+
+```bash
+bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/main/install-docker.sh)
+```
+
+**Docker + Caddy** · 자동 HTTPS를 사용하려면 `api.example.com`을 서버로 연결되는 도메인으로 바꾸고 80번과 443번 포트를 비워 두세요.
+
+```bash
+bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/main/install-proxy.sh) --domain api.example.com
+```
+
+> [!TIP]
+> **첫 로그인** · 기본 계정 `huzf`와 터미널에 표시된 임의의 암호로 로그인한 후 즉시 암호를 변경하세요.
+>
+> 직접 연결할 때는 신뢰할 수 있는 네트워크에서 `http://서버IP:3065/`를 열고 Caddy를 사용할 때는 `https://내도메인/`을 여세요.
 
 | 기타 플랫폼 | 다운로드 및 접속 |
 | --- | --- |
@@ -44,7 +59,7 @@ Caddy를 사용하려면 `api.example.com`을 서버를 가리키는 도메인�
 | **Windows Server** | [`huzfapi-server-windows-amd64.zip`](https://github.com/Mr-huzhifei/Huzfapi/releases/latest/download/huzfapi-server-windows-amd64.zip) |
 | **모바일** | 패널 주소 뒤에 `/m`을 붙여 모바일 브라우저에서 여세요. |
 
-**[설치, 업그레이드 및 문제 해결 안내](./install.ko.md) →**
+[핵심 기능](#-핵심-기능) · [커뮤니티 및 지원](#-커뮤니티-및-지원) · [플러그인 개발](./plugin-development.md) · [개발 및 빌드](#-개발-및-빌드) · [사용 고지](#-사용-고지)
 
 ## ✨ 핵심 기능
 
