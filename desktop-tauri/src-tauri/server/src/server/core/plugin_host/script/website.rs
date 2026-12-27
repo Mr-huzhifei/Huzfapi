@@ -71,16 +71,22 @@ fn convert(value: &str) -> Result<String, String> {
 }
 
 pub(super) async fn request(value: &str, timeout_ms: Option<u64>) -> Result<reqwest::Response, String> {
-    request_with_mode(value, timeout_ms, false).await
+    request_with_mode(value, timeout_ms, Mode::Normal).await
 }
 
 pub(super) async fn request_live(value: &str, timeout_ms: Option<u64>) -> Result<reqwest::Response, String> {
-    request_with_mode(value, timeout_ms, true).await
+    request_with_mode(value, timeout_ms, Mode::Live).await
 }
 
-async fn request_with_mode(value: &str, timeout_ms: Option<u64>, live: bool) -> Result<reqwest::Response, String> {
+enum Mode {
+    Normal,
+    Live,
+    Feed,
+}
+
+async fn request_with_mode(value: &str, timeout_ms: Option<u64>, mode: Mode) -> Result<reqwest::Response, String> {
     let mut url = convert(value)?;
-    if live {
+    if matches!(mode, Mode::Live) {
         if let Ok(mut parsed) = url::Url::parse(&url) {
             if parsed.origin().ascii_serialization() == official::MAGPIE_ORIGIN
                 && parsed.path().starts_with("/api/plugins/community/")
@@ -90,27 +96,117 @@ async fn request_with_mode(value: &str, timeout_ms: Option<u64>, live: bool) -> 
             }
         }
     }
-    let headers = vec![("User-Agent".to_string(), "Huzfapi-CommunityPlugins/1".to_string())];
+    let mut headers = vec![("User-Agent".to_string(), "Huzfapi-CommunityPlugins/1".to_string())];
+    // 仅对目录、注册表和分发索引协商压缩，不改变插件归档的字节和校验方式。
+    if matches!(mode, Mode::Feed) {
+        headers.push(("Accept-Encoding".into(), "gzip".into()));
+    }
     let response = official::request(&url, &headers, timeout_ms).await.map_err(|error| error.message)?;
     if !official::trusted_url(response.url().as_str()) { return Err("官网插件请求跳转到外部地址，已拒绝".into()); }
     Ok(response)
 }
 
-pub(super) async fn bytes(value: &str, limit: usize) -> Result<Vec<u8>, String> {
-    let mut response = request(value, Some(30_000)).await?;
+fn feed_timeout_ms(value: &str) -> u64 {
+    // 分发索引含所有历史版本，远大于目录。共享请求层的 12 秒响应头超时仍生效。
+    match value {
+        DISTRIBUTION | LEGACY_DISTRIBUTION => 120_000,
+        _ => 30_000,
+    }
+}
+
+fn decompress_feed(bytes: &[u8], limit: usize) -> Result<Vec<u8>, String> {
+    use std::io::Read;
+    let mut decoded = Vec::new();
+    flate2::read::MultiGzDecoder::new(bytes)
+        .take((limit as u64).saturating_add(1))
+        .read_to_end(&mut decoded)
+        .map_err(|_| "插件清单 gzip 解压失败")?;
+    if decoded.len() > limit { return Err("官网插件资源过大".into()); }
+    Ok(decoded)
+}
+
+async fn read_feed(mut response: reqwest::Response, limit: usize) -> Result<Vec<u8>, String> {
     if !response.status().is_success() { return Err(format!("官网插件资源返回 HTTP {}", response.status().as_u16())); }
     if response.content_length().is_some_and(|length| length > limit as u64) { return Err("官网插件资源过大".into()); }
+    // 桌面端启用 reqwest 自动解压时，响应头已移除，不能再次解压。
+    let gzip = match response.headers().get(reqwest::header::CONTENT_ENCODING) {
+        None => false,
+        Some(v) if v.as_bytes().eq_ignore_ascii_case(b"identity") => false,
+        Some(v) if v.as_bytes().eq_ignore_ascii_case(b"gzip") => true,
+        _ => return Err("插件清单使用了不支持的压缩格式".into()),
+    };
     let mut bytes = Vec::new();
     while let Some(chunk) = response.chunk().await.map_err(|_| "官网插件资源读取中断")? {
         if bytes.len().saturating_add(chunk.len()) > limit { return Err("官网插件资源过大".into()); }
         bytes.extend_from_slice(&chunk);
     }
-    Ok(bytes)
+    if !gzip { return Ok(bytes); }
+    tokio::task::spawn_blocking(move || decompress_feed(&bytes, limit))
+        .await.map_err(|_| "插件清单解压任务中断")?
+}
+
+async fn fetch_feed(value: &str, limit: usize) -> Result<Vec<u8>, String> {
+    let response = request_with_mode(value, Some(feed_timeout_ms(value)), Mode::Feed).await?;
+    read_feed(response, limit).await
 }
 
 pub(super) async fn bytes_with_fallback(primary: &str, fallback: &str, limit: usize) -> Result<Vec<u8>, String> {
-    match bytes(primary, limit).await {
+    match fetch_feed(primary, limit).await {
         Ok(data) => Ok(data),
-        Err(_) => bytes(fallback, limit).await,
+        Err(_) => fetch_feed(fallback, limit).await,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+
+    fn gzip(data: &[u8]) -> Vec<u8> {
+        let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+        encoder.write_all(data).unwrap();
+        encoder.finish().unwrap()
+    }
+
+    #[test]
+    fn only_distribution_gets_the_longer_body_timeout() {
+        for url in [DISTRIBUTION, LEGACY_DISTRIBUTION] {
+            assert_eq!(feed_timeout_ms(url), 120_000);
+        }
+        for url in [CATALOG, LEGACY_CATALOG, REGISTRY, LEGACY_REGISTRY] {
+            assert_eq!(feed_timeout_ms(url), 30_000);
+        }
+    }
+
+    #[test]
+    fn gzip_limit_applies_across_members_and_rejects_truncated_data() {
+        let mut encoded = gzip(b"abc");
+        encoded.extend(gzip(b"def"));
+        assert_eq!(decompress_feed(&encoded, 6).unwrap(), b"abcdef");
+        assert!(decompress_feed(&encoded, 5).is_err());
+        encoded.pop();
+        assert!(decompress_feed(&encoded, 6).is_err());
+        assert!(decompress_feed(b"bad gzip", 100).is_err());
+    }
+
+    #[tokio::test]
+    async fn feed_accepts_plain_or_gzip_and_bounds_both_sizes() {
+        let response = |encoding: Option<&str>, body: Vec<u8>| {
+            let mut builder = axum::http::Response::builder();
+            if let Some(value) = encoding {
+                builder = builder.header("content-encoding", value);
+            }
+            reqwest::Response::from(builder.body(body).unwrap())
+        };
+        let data = vec![b'x'; 1024];
+        for encoding in [None, Some("identity")] {
+            let plain = response(encoding, data.clone());
+            assert_eq!(read_feed(plain, data.len()).await.unwrap(), data);
+        }
+        let compressed = || response(Some("GZip"), gzip(&data));
+        assert_eq!(read_feed(compressed(), data.len()).await.unwrap(), data);
+        assert!(read_feed(compressed(), data.len() - 1).await.is_err());
+        assert!(read_feed(response(None, data.clone()), 100).await.is_err());
+        assert!(read_feed(response(Some("unknown"), data), 1024).await.is_err());
     }
 }
