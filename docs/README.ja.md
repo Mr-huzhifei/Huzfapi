@@ -8,17 +8,43 @@
 
 [![license](https://img.shields.io/badge/license-AGPL--3.0-green)](../LICENSE)
 [![release](https://img.shields.io/github/v/release/Mr-huzhifei/Huzfapi?include_prereleases)](https://github.com/Mr-huzhifei/Huzfapi/releases/latest)
-[![Docker](https://img.shields.io/badge/Docker-build%20locally-2496ED)](https://github.com/Mr-huzhifei/Huzfapi/blob/main/Dockerfile)
+[![Docker](https://img.shields.io/badge/Docker-Compose-2496ED)](./install.ja.md#docker)
+[![デプロイテスト](https://github.com/Mr-huzhifei/Huzfapi/actions/workflows/deploy-smoke.yml/badge.svg?branch=main)](https://github.com/Mr-huzhifei/Huzfapi/actions/workflows/deploy-smoke.yml?query=branch%3Amain)
 [![stars](https://img.shields.io/github/stars/Mr-huzhifei/Huzfapi?style=flat&color=yellow)](https://github.com/Mr-huzhifei/Huzfapi/stargazers)
 [![platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Docker-blue)](https://github.com/Mr-huzhifei/Huzfapi/releases/latest)
 
-[✨ 主な機能](#-主な機能) • [💬 コミュニティとサポート](#-コミュニティとサポート) • [🚀 クイックスタート](#-クイックスタート) • [📦 インストールとデプロイ](./install.ja.md) • [📸 操作ガイド＆画面プレビュー](#-操作ガイド画面プレビュー) • [🔧 開発とビルド](#-開発とビルド) • [📜 使用に関する告知](#-使用に関する告知)
+[🚀 クイックスタート](#-クイックスタート) • [📦 インストールとデプロイ](./install.ja.md) • [✨ 主な機能](#-主な機能) • [💬 コミュニティとサポート](#-コミュニティとサポート) • [📸 操作ガイド＆画面プレビュー](#-操作ガイド画面プレビュー) • [🔧 開発とビルド](#-開発とビルド) • [📜 使用に関する告知](#-使用に関する告知)
 
 </div>
 
 ---
 
 Huzfapi は **AI ルーティングゲートウェイと Agent クライアント設定管理**のプロジェクトです。カスタム AI プロバイダーを統一 API に接続し、アカウントのルーティング、モデルマッピング、ゲートウェイキー、リクエストレポートを集中管理します。ローカル Agent クライアントの接続プロファイルのインポート、切り替え、書き込みプレビューにも対応します。
+
+## 🚀 クイックスタート
+
+**Linux のワンコマンド導入**
+
+AMD64 または ARM64 のサーバーで、root 権限の Bash から**いずれか 1 つ**を実行します。すべての方法で `curl` が必要です。宝塔と Docker では Git と Docker Compose も必要です。
+
+| 導入方法 | インストールコマンド |
+| --- | --- |
+| **宝塔パネル** | `bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/main/install.sh)` |
+| **Linux（systemd）** | `bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/main/install-linux.sh)` |
+| **Docker に直接接続** | `bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/main/install-docker.sh)` |
+| **Docker + Caddy（HTTPS）** | `bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/main/install-proxy.sh) --domain api.example.com` |
+
+Caddy を使う場合は、`api.example.com` をサーバーに向けたドメインに置き換え、ポート 80 と 443 を空けてください。宝塔の Nginx を使用中の場合は 1 行目を選びます。
+
+初回に表示される管理者パスワードを保存し、ログイン後すぐに変更してください。直接接続する場合は `http://サーバーIP:3065/`、Caddy の場合は `https://自分のドメイン/` を開きます。
+
+| その他の環境 | ダウンロードとアクセス |
+| --- | --- |
+| **デスクトップ** | [Windows、macOS、Linux 版をダウンロード](https://github.com/Mr-huzhifei/Huzfapi/releases/latest) |
+| **Windows Server** | [`huzfapi-server-windows-amd64.zip`](https://github.com/Mr-huzhifei/Huzfapi/releases/latest/download/huzfapi-server-windows-amd64.zip) |
+| **モバイル** | 管理画面の URL の末尾に `/m` を付けて、スマートフォンのブラウザーで開きます。 |
+
+**[インストール、更新、トラブルシューティングのガイド](./install.ja.md) →**
 
 ## ✨ 主な機能
 
@@ -56,43 +82,6 @@ Huzfapi は **AI ルーティングゲートウェイと Agent クライアン�
 
 - **💖 支援**: Huzfapi がお役に立ったら、[作者にコーヒーをおごる](./SPONSOR.md)のも歓迎です。支援は任意で、機能の解放などはありません。
 - **🤝 スポンサー / ビジネス**: スポンサーになりたい、またはここに製品を掲載したい場合は [539899265@qq.com](mailto:539899265@qq.com) までメールでご連絡ください。
-
-## 🚀 クイックスタート
-
-3 つの形態からお使いの環境に合うものを選んでください。**インストール・アップグレード・アンインストール・トラブルシューティングの詳細は [インストールとデプロイ](./install.ja.md) にあります**。
-
-| 形態 | 成果物 | インターフェース |
-| --- | --- | --- |
-| **デスクトップ**（Windows / macOS / Linux） | `Huzfapi_<バージョン>_x64-setup.exe`、`_universal.dmg`、`_amd64.deb`、`_amd64.AppImage` | アプリウィンドウ |
-| **サーバー**（Windows Server / Linux、GUI なし） | `huzfapi-server-windows-amd64.zip`、`huzfapi-server-linux-<arch>.tar.gz` | ブラウザーパネル |
-| **Docker** | `huzfapi:local`（amd64 / arm64） | ブラウザーパネル |
-
-**デスクトップ**: カスタムプロバイダーとアカウントを追加し、ゲートウェイキーを作成。「Agent」ページで接続設定を適用するか、クライアントに `http://127.0.0.1:3065/v1` とそのキーを設定してください。追加の機能は対応プラグインのインストールが必要です。
-
-**サーバー**（GUI なし。システムサービスとして登録され、起動時に自動開始）:
-
-```bash
-# Linux
-tar -xzf huzfapi-server-linux-amd64.tar.gz && cd huzfapi-server-linux-amd64 && sudo bash install.sh
-```
-
-```powershell
-# Windows Server（管理者 PowerShell）
-Expand-Archive huzfapi-server-windows-amd64.zip -DestinationPath C:\huzfapi-pkg
-cd C:\huzfapi-pkg; .\install-service.ps1
-```
-
-**Docker**:
-
-```bash
-git clone https://github.com/Mr-huzhifei/Huzfapi.git
-cd Huzfapi
-docker compose up -d --build
-```
-
-どの形態でも、導入後にパネル（`http://127.0.0.1:3065/`。サーバーと Docker はホストの IP に読み替え）を開いてください。初回起動時にデフォルトの管理者 `huzf` / `huzf` が自動作成されます（環境変数での事前設定も可能）。ログイン後すぐに「設定 → アカウント」でパスワードを変更し、「ゲートウェイキー」ページでキーを作成してください。疎通確認: `curl http://127.0.0.1:3065/health`
-
-**モバイル**: ブラウザーで `http://<ゲートウェイIP>:3065/m` を開けば使えます（「ホーム画面に追加」で全画面 PWA に）。独立したアイコンが欲しい場合は、Release の `Huzfapi-<バージョン>.apk`（Android）または `Huzfapi-<バージョン>.ipa`（iOS、未署名・自己再署名が必要）をインストールしてください。詳細: [インストールとデプロイ → モバイル](install.ja.md#モバイル)。
 
 ## 📸 操作ガイド＆画面プレビュー
 
@@ -192,7 +181,7 @@ npm run tauri:build        # デスクトップのインストーラーをビル
 npm run build:icon         # アイコンのソース画像を生成（アイコン設計を変えた後に実行し、続けて tauri icon を実行）
 ```
 
-パッケージ成果物は `target/release/bundle/nsis/Huzfapi_<バージョン>_x64-setup.exe`（3.0 時点でおよそ 8.6 MB。`src-tauri/.cargo/config.toml` が cargo の `target-dir` をプロジェクトルートの `target/` に指定しています）。
+パッケージ成果物は `target/release/bundle/nsis/Huzfapi_<バージョン>_x64-setup.exe`（`src-tauri/.cargo/config.toml` が cargo の `target-dir` をプロジェクトルートの `target/` に指定しています）。
 
 macOS の `.dmg` は **macOS 上でしかビルドできません**（`npm --prefix desktop-tauri run build -- --target universal-apple-darwin`）。Windows からのクロスコンパイルは不可のため、公式成果物は CI の `build` ワークフロー（`macos-latest` で 2 ターゲットを統合）が生成します。Linux デスクトップのパッケージは同じワークフローの `linux-desktop` job が生成し（deb + AppImage）、Docker イメージとコンテナ内更新に使うサーバーパッケージは `linux-server` job が生成します。後者は Dockerfile のコンパイル経路を再利用するため、パッケージ内の実行ファイルはイメージと同一ツールチェーンの成果物になります。
 

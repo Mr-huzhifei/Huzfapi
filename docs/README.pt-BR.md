@@ -8,17 +8,43 @@
 
 [![license](https://img.shields.io/badge/license-AGPL--3.0-green)](../LICENSE)
 [![release](https://img.shields.io/github/v/release/Mr-huzhifei/Huzfapi?include_prereleases)](https://github.com/Mr-huzhifei/Huzfapi/releases/latest)
-[![Docker](https://img.shields.io/badge/Docker-build%20locally-2496ED)](https://github.com/Mr-huzhifei/Huzfapi/blob/main/Dockerfile)
+[![Docker](https://img.shields.io/badge/Docker-Compose-2496ED)](./install.pt-BR.md#docker)
+[![Testes de implantação](https://github.com/Mr-huzhifei/Huzfapi/actions/workflows/deploy-smoke.yml/badge.svg?branch=main)](https://github.com/Mr-huzhifei/Huzfapi/actions/workflows/deploy-smoke.yml?query=branch%3Amain)
 [![stars](https://img.shields.io/github/stars/Mr-huzhifei/Huzfapi?style=flat&color=yellow)](https://github.com/Mr-huzhifei/Huzfapi/stargazers)
 [![platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Docker-blue)](https://github.com/Mr-huzhifei/Huzfapi/releases/latest)
 
-[✨ Principais recursos](#-principais-recursos) • [💬 Comunidade e suporte](#-comunidade-e-suporte) • [🚀 Início rápido](#-início-rápido) • [📦 Instalação e implantação](./install.pt-BR.md) • [📸 Guia visual e capturas de tela](#-guia-visual-e-capturas-de-tela) • [🔧 Desenvolvimento e build](#-desenvolvimento-e-build) • [📜 Aviso de uso](#-aviso-de-uso)
+[🚀 Início rápido](#-início-rápido) • [📦 Instalação e implantação](./install.pt-BR.md) • [✨ Principais recursos](#-principais-recursos) • [💬 Comunidade e suporte](#-comunidade-e-suporte) • [📸 Guia visual e capturas de tela](#-guia-visual-e-capturas-de-tela) • [🔧 Desenvolvimento e build](#-desenvolvimento-e-build) • [📜 Aviso de uso](#-aviso-de-uso)
 
 </div>
 
 ---
 
 O Huzfapi é um **gateway de roteamento de IA com gerenciamento de clientes Agent**. Ele conecta provedores personalizados a uma API unificada e centraliza o roteamento de contas, mapeamento de modelos, chaves do gateway e relatórios. Também permite importar, alternar e visualizar previamente as configurações de conexão de clientes Agent locais.
+
+## 🚀 Início rápido
+
+**Linux com um comando**
+
+Execute **apenas um comando** no Bash como root em um servidor AMD64 ou ARM64. Todas as opções exigem `curl`. Para Baota ou Docker, instale também o Git e o Docker Compose.
+
+| Implantação | Comando de instalação |
+| --- | --- |
+| **Painel Baota** | `bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/main/install.sh)` |
+| **Linux com systemd** | `bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/main/install-linux.sh)` |
+| **Docker direto** | `bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/main/install-docker.sh)` |
+| **Docker + Caddy (HTTPS)** | `bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/main/install-proxy.sh) --domain api.example.com` |
+
+Para usar o Caddy, substitua `api.example.com` pelo domínio que aponta para o servidor e deixe as portas 80 e 443 livres. Se já usa o Nginx do Baota, escolha a primeira opção.
+
+Guarde a senha de administrador exibida na primeira instalação e altere-a assim que entrar. Acesse `http://IP_DO_SERVIDOR:3065/` diretamente ou `https://seu-dominio/` com o Caddy.
+
+| Outras plataformas | Download ou acesso |
+| --- | --- |
+| **Desktop** | [Baixar para Windows, macOS ou Linux](https://github.com/Mr-huzhifei/Huzfapi/releases/latest) |
+| **Windows Server** | [`huzfapi-server-windows-amd64.zip`](https://github.com/Mr-huzhifei/Huzfapi/releases/latest/download/huzfapi-server-windows-amd64.zip) |
+| **Celular** | Acrescente `/m` ao endereço do painel e abra no navegador do celular. |
+
+**[Guia de instalação, atualização e solução de problemas](./install.pt-BR.md) →**
 
 ## ✨ Principais recursos
 
@@ -56,43 +82,6 @@ Agradecemos à Beichen API, à IPWO e à ProxyLane por patrocinarem este projeto
 
 - **💖 Doação**: se o Huzfapi ajuda você, fique à vontade para [pagar um café ao autor](./SPONSOR.md); doações são voluntárias e não desbloqueiam nada.
 - **🤝 Patrocínio / negócios**: quer patrocinar o projeto ou divulgar seu produto aqui? Envie um e-mail para [539899265@qq.com](mailto:539899265@qq.com).
-
-## 🚀 Início rápido
-
-Três formas — escolha a que combina com o seu ambiente; **o guia completo de instalação, atualização, desinstalação e solução de problemas está em [Instalação e implantação](./install.pt-BR.md)**.
-
-| Forma | Artefato | Interface |
-| --- | --- | --- |
-| **Desktop** (Windows / macOS / Linux) | `Huzfapi_<versão>_x64-setup.exe`, `_universal.dmg`, `_amd64.deb`, `_amd64.AppImage` | Janela do app |
-| **Servidor** (Windows Server / Linux, sem GUI) | `huzfapi-server-windows-amd64.zip`, `huzfapi-server-linux-<arch>.tar.gz` | Painel no navegador |
-| **Docker** | `huzfapi:local` (amd64 / arm64) | Painel no navegador |
-
-**Desktop**: adicione um provedor e uma conta, crie uma chave do gateway e aplique o perfil na página "Agent", ou configure o cliente com `http://127.0.0.1:3065/v1` e essa chave. Recursos adicionais exigem o plugin correspondente.
-
-**Servidor** (sem GUI; registrado como serviço do sistema e iniciado no boot):
-
-```bash
-# Linux
-tar -xzf huzfapi-server-linux-amd64.tar.gz && cd huzfapi-server-linux-amd64 && sudo bash install.sh
-```
-
-```powershell
-# Windows Server (PowerShell como administrador)
-Expand-Archive huzfapi-server-windows-amd64.zip -DestinationPath C:\huzfapi-pkg
-cd C:\huzfapi-pkg; .\install-service.ps1
-```
-
-**Docker**:
-
-```bash
-git clone https://github.com/Mr-huzhifei/Huzfapi.git
-cd Huzfapi
-docker compose up -d --build
-```
-
-Em qualquer forma, abra o painel depois (`http://127.0.0.1:3065/`; use o IP do host nas formas servidor e Docker). Na primeira inicialização um administrador padrão `huzf` / `huzf` é criado automaticamente (também pode ser predefinido por variáveis de ambiente); altere a senha imediatamente em "Configurações → Conta" e crie uma chave na página "Gateway Keys". Teste de conectividade: `curl http://127.0.0.1:3065/health`
-
-**Celular**: abra `http://<IP do gateway>:3065/m` no navegador (dá para "Adicionar à tela inicial" e virar um PWA em tela cheia). Para um ícone próprio, instale o `Huzfapi-<versão>.apk` (Android) ou `Huzfapi-<versão>.ipa` (iOS, não assinado — reassine você mesmo) do Release. Detalhes: [Instalação e implantação → Celular](install.pt-BR.md#celular).
 
 ## 📸 Guia visual e capturas de tela
 
@@ -192,7 +181,7 @@ npm run tauri:build        # Compila o instalador do desktop
 npm run build:icon         # Gera a imagem-fonte do ícone (rode após mudar o design do ícone e depois rode tauri icon)
 ```
 
-O artefato de build é `target/release/bundle/nsis/Huzfapi_<versão>_x64-setup.exe` (cerca de 8,6 MB na 3.0; o `src-tauri/.cargo/config.toml` aponta o `target-dir` do cargo para o `target/` na raiz do projeto).
+O artefato de build é `target/release/bundle/nsis/Huzfapi_<versão>_x64-setup.exe` (o `src-tauri/.cargo/config.toml` aponta o `target-dir` do cargo para o `target/` na raiz do projeto).
 
 O `.dmg` do macOS **só pode ser compilado no macOS** (`npm --prefix desktop-tauri run build -- --target universal-apple-darwin`) — não há compilação cruzada a partir do Windows, então o artefato oficial sai do workflow `build` da CI (`macos-latest`, dois alvos mesclados). Os pacotes do desktop Linux saem do job `linux-desktop` do mesmo workflow (deb + AppImage); as imagens Docker e os pacotes de servidor usados na atualização dentro do contêiner saem do job `linux-server`, que reaproveita o caminho de compilação do Dockerfile, de modo que o executável dentro do pacote vem da mesma toolchain da imagem.
 

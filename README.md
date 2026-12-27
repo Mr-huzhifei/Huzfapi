@@ -8,17 +8,43 @@
 
 [![license](https://img.shields.io/badge/license-AGPL--3.0-green)](./LICENSE)
 [![release](https://img.shields.io/github/v/release/Mr-huzhifei/Huzfapi?include_prereleases)](https://github.com/Mr-huzhifei/Huzfapi/releases/latest)
-[![Docker](https://img.shields.io/badge/Docker-build%20locally-2496ED)](https://github.com/Mr-huzhifei/Huzfapi/blob/main/Dockerfile)
+[![Docker](https://img.shields.io/badge/Docker-Compose-2496ED)](./docs/install.md#docker)
+[![部署测试](https://github.com/Mr-huzhifei/Huzfapi/actions/workflows/deploy-smoke.yml/badge.svg?branch=main)](https://github.com/Mr-huzhifei/Huzfapi/actions/workflows/deploy-smoke.yml?query=branch%3Amain)
 [![stars](https://img.shields.io/github/stars/Mr-huzhifei/Huzfapi?style=flat&color=yellow)](https://github.com/Mr-huzhifei/Huzfapi/stargazers)
 [![platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Docker-blue)](https://github.com/Mr-huzhifei/Huzfapi/releases/latest)
 
-[✨ 核心特性](#-核心特性) • [💬 社区与支持](#-社区与支持) • [🚀 快速开始](#-快速开始) • [📦 安装与部署](./docs/install.md) • [🧩 插件开发](./docs/plugin-development.md) • [📸 界面预览与操作手册](#-界面预览与操作手册) • [🔧 开发与构建](#-开发与构建) • [📜 使用声明](#-使用声明)
+[🚀 快速开始](#-快速开始) • [📦 安装与部署](./docs/install.md) • [✨ 核心特性](#-核心特性) • [💬 社区与支持](#-社区与支持) • [🧩 插件开发](./docs/plugin-development.md) • [📸 界面预览与操作手册](#-界面预览与操作手册) • [🔧 开发与构建](#-开发与构建) • [📜 使用声明](#-使用声明)
 
 </div>
 
 ---
 
 Huzfapi 是一个 **AI 路由网关 + Agent 客户端接管**项目。它将自定义 AI 提供商接入统一的模型接口，集中管理账号选路、模型映射、网关密钥和请求报表；同时管理本机 Agent 客户端的连接配置，支持配置导入、切换与写入预览。
+
+## 🚀 快速开始
+
+**Linux 一键部署**
+
+在 AMD64 或 ARM64 服务器上，以 root 身份打开 Bash，按环境选择一条命令。请先安装 `curl`。宝塔和 Docker 部署还需 Git 和 Docker Compose。
+
+| 部署方式 | 安装命令 |
+| --- | --- |
+| **宝塔面板** | `bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/main/install.sh)` |
+| **原生 Linux（systemd）** | `bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/main/install-linux.sh)` |
+| **Docker 直连** | `bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/main/install-docker.sh)` |
+| **Docker + Caddy（HTTPS）** | `bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/main/install-proxy.sh) --domain api.example.com` |
+
+使用 Caddy 时，请将 `api.example.com` 换成指向服务器的域名，并确保 80 和 443 端口可用。如果宝塔已在运行 Nginx，请选「宝塔面板」。
+
+首次安装请保存终端显示的管理员密码，登录后立即修改。直连面板地址为 `http://服务器IP:3065/`，Caddy 使用 `https://你的域名/`。
+
+| 其他平台 | 下载或访问 |
+| --- | --- |
+| **桌面端** | [下载 Windows、macOS 或 Linux 安装包](https://github.com/Mr-huzhifei/Huzfapi/releases/latest) |
+| **Windows Server** | [`huzfapi-server-windows-amd64.zip`](https://github.com/Mr-huzhifei/Huzfapi/releases/latest/download/huzfapi-server-windows-amd64.zip) |
+| **手机端** | 用手机浏览器打开面板的 `/m` 页面。 |
+
+**[查看安装、升级与排错指南](./docs/install.md) →**
 
 ## ✨ 核心特性
 
@@ -56,43 +82,6 @@ Huzfapi 是一个 **AI 路由网关 + Agent 客户端接管**项目。它将自�
 
 - **💖 赞赏**：如果 Huzfapi 帮到了你，欢迎[请作者喝杯咖啡](./docs/SPONSOR.md)；赞赏完全自愿，不解锁任何功能。
 - **🤝 赞助 / 商务合作**：想赞助本项目，或想让你的产品出现在这里？发邮件到 [539899265@qq.com](mailto:539899265@qq.com)。
-
-## 🚀 快速开始
-
-三种形态，按你的环境选一个；**完整的安装、升级、卸载与排错见 [安装与部署](./docs/install.md)**。
-
-| 形态 | 产物 | 界面 |
-| --- | --- | --- |
-| **桌面端**（Windows / macOS / Linux） | `Huzfapi_<版本>_x64-setup.exe`、`_universal.dmg`、`_amd64.deb`、`_amd64.AppImage` | 应用窗口 |
-| **服务端**（Windows Server / Linux，无 GUI） | `huzfapi-server-windows-amd64.zip`、`huzfapi-server-linux-<arch>.tar.gz` | 浏览器面板 |
-| **Docker** | `huzfapi:local`（amd64 / arm64） | 浏览器面板 |
-
-**桌面端**：启动后添加自定义提供商与账号，创建网关 Key，再在「Agent」页应用连接配置，或在客户端填入 `http://127.0.0.1:3065/v1` 和该 Key。额外提供商能力需先安装对应插件。
-
-**服务端**（无图形界面，注册成系统服务、开机自启）：
-
-```bash
-# Linux
-tar -xzf huzfapi-server-linux-amd64.tar.gz && cd huzfapi-server-linux-amd64 && sudo bash install.sh
-```
-
-```powershell
-# Windows Server（管理员 PowerShell）
-Expand-Archive huzfapi-server-windows-amd64.zip -DestinationPath C:\huzfapi-pkg
-cd C:\huzfapi-pkg; .\install-service.ps1
-```
-
-**Docker**：
-
-```bash
-git clone https://github.com/Mr-huzhifei/Huzfapi.git
-cd Huzfapi
-docker compose up -d --build
-```
-
-三种形态装完后都打开面板（`http://127.0.0.1:3065/`，服务端与 Docker 换成主机 IP），首次启动会自动创建默认管理员 `huzf` / `huzf`（也可用环境变量预置），登录后请立即在「设置 → 账户」修改密码，再在「网关 Key」页建一把 Key。连通性自测：`curl http://127.0.0.1:3065/health`
-
-**手机端**：浏览器打开 `http://<网关IP>:3065/m` 即可（可「添加到主屏幕」变成全屏 PWA）；想要独立图标就装 Release 里的 `Huzfapi-<版本>.apk`（Android）或 `Huzfapi-<版本>.ipa`（iOS，未签名，需自行重签）。细节见[安装与部署 → 手机端](./docs/install.md#手机端)。
 
 ## 📸 界面预览与操作手册
 
@@ -192,7 +181,7 @@ npm run tauri:build        # 构建桌面端安装包
 npm run build:icon         # 生成图标源图（改图标设计后执行，再跑 tauri icon）
 ```
 
-打包产物为 `target/release/bundle/nsis/Huzfapi_<版本>_x64-setup.exe`（3.0 版约 8.6 MB；`src-tauri/.cargo/config.toml` 把 cargo 的 `target-dir` 指到了项目根的 `target/`）。
+打包产物为 `target/release/bundle/nsis/Huzfapi_<版本>_x64-setup.exe`（`src-tauri/.cargo/config.toml` 把 cargo 的 `target-dir` 指到了项目根的 `target/`）。
 
 macOS 的 `.dmg` **只能在 macOS 上构建**（`npm --prefix desktop-tauri run build -- --target universal-apple-darwin`），无法从 Windows 交叉编译，所以正式产物由 CI 的 `build` 工作流产（`macos-latest` + 双目标合并）；Docker 镜像与容器内更新用的服务端包由同一工作流的 `linux-server` job 出（复用 Dockerfile 的编译路径，包内可执行文件与镜像同源同工具链）。
 
