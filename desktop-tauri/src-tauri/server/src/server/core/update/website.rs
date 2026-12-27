@@ -476,7 +476,7 @@ mod tests {
         assert!(download_url(&asset));
         assert!(!unavailable_site(&url::Url::parse(&asset).unwrap()));
         assert!(!download_url("https://github.com/other/project/releases/download/v1.0.0/Huzfapi.apk"));
-        assert!(api_url(PLUGIN_BASE));
+        assert!(api_url(&format!("{PLUGIN_BASE}/index.json")));
     }
 
     #[test]
