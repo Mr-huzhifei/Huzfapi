@@ -41,6 +41,17 @@ pub const API_MODELS_METADATA_URL: &str = "https://huzfapi.invalid/api/providers
 pub const CDN_MODELS_CATALOG_URL: &str = "https://cdn.huzfapi.invalid/huzfapi/feeds/providers/models-catalog.json";
 pub const API_MODELS_CATALOG_URL: &str = "https://huzfapi.invalid/api/providers/models-catalog";
 
+// Magpie 插件目录复用 Agent2API 的公开源，不改变 Huzfapi 自己的软件更新源。
+pub const MAGPIE_ORIGIN: &str = "https://agent2api.dev";
+pub const MAGPIE_CDN_ORIGIN: &str = "https://cdn.agent2api.dev";
+pub const MAGPIE_PLUGIN_BASE: &str = "https://agent2api.dev/api/plugins/community";
+pub const MAGPIE_CATALOG_URL: &str = "https://cdn.agent2api.dev/agent2api/feeds/community/catalog.json";
+pub const MAGPIE_LEGACY_CATALOG_URL: &str = "https://agent2api.dev/api/plugins/community/catalog";
+pub const MAGPIE_REGISTRY_URL: &str = "https://cdn.agent2api.dev/agent2api/feeds/community/registry.json";
+pub const MAGPIE_LEGACY_REGISTRY_URL: &str = "https://agent2api.dev/api/plugins/community/registry";
+pub const MAGPIE_DISTRIBUTION_URL: &str = "https://cdn.agent2api.dev/agent2api/feeds/community/distribution.json";
+pub const MAGPIE_LEGACY_DISTRIBUTION_URL: &str = "https://agent2api.dev/api/plugins/community/distribution";
+
 pub fn site_configured() -> bool {
     !ORIGIN.ends_with(".invalid") && !CDN_ORIGIN.ends_with(".invalid")
 }
@@ -85,12 +96,44 @@ fn percent_decode_segment(value: &str) -> Option<String> {
     String::from_utf8(out).ok()
 }
 
+fn magpie_url_parts(url: &url::Url) -> bool {
+    let origin = url.origin().ascii_serialization();
+    (origin == MAGPIE_ORIGIN && url.path().starts_with("/api/plugins/"))
+        || (origin == MAGPIE_CDN_ORIGIN
+            && (url.path().starts_with("/agent2api/feeds/community/")
+                || url.path().starts_with("/agent2api/feeds/plugins/")
+                || url.path().starts_with("/agent2api/plugins/")
+                || url.path().starts_with("/agent2api/community-icons/")))
+}
+
+/// 判断是否为 Agent2API 提供的 Magpie 插件目录或资源地址。
+pub fn magpie_url(value: &str) -> bool {
+    url::Url::parse(value).is_ok_and(|url| {
+        magpie_url_parts(&url)
+            && url.username().is_empty()
+            && url.password().is_none()
+            && url.fragment().is_none()
+    })
+}
+
+/// 判断是否为可交给 Magpie 插件安装流程的下载地址。
+pub fn magpie_download_url(value: &str) -> bool {
+    url::Url::parse(value).is_ok_and(|url| {
+        magpie_url(value)
+            && ((url.origin().ascii_serialization() == MAGPIE_ORIGIN
+                && url.path().starts_with("/api/plugins/"))
+                || (url.origin().ascii_serialization() == MAGPIE_CDN_ORIGIN
+                    && url.path().starts_with("/agent2api/plugins/")))
+    })
+}
+
 pub fn trusted_url(value: &str) -> bool {
     url::Url::parse(value).is_ok_and(|url| {
         let origin = url.origin().ascii_serialization();
         let github_cdn = origin == GITHUB_ASSETS_ORIGIN || origin == GITHUB_OBJECTS_ORIGIN;
         let allowed_origin = origin == ORIGIN
             || (origin == CDN_ORIGIN && (url.path().starts_with("/huzfapi/") || url.path().starts_with("/advertisements/")))
+            || magpie_url_parts(&url)
             || (origin == GITHUB_ORIGIN && url.path().starts_with(&format!("/{RELEASES_REPO}/")))
             || (origin == GITHUB_API_ORIGIN && url.path().starts_with(&format!("/repos/{RELEASES_REPO}/")))
             || (origin == GITHUB_RAW_ORIGIN && url.path().starts_with(&format!("/{RELEASES_REPO}/")))
@@ -119,6 +162,12 @@ pub fn api_url(value: &str) -> bool {
                 && (url.query().is_none() || url.query() == Some("fallback=1"))
         } else if origin == GITHUB_ORIGIN {
             url.path() == format!("/{RELEASES_REPO}/raw/main/updates/app.json") && url.query().is_none()
+        } else if origin == MAGPIE_ORIGIN {
+            url.path().starts_with("/api/plugins/")
+        } else if origin == MAGPIE_CDN_ORIGIN {
+            (url.path().starts_with("/agent2api/feeds/community/")
+                || url.path().starts_with("/agent2api/feeds/plugins/"))
+                && url.query().is_none()
         } else {
             false
         }
@@ -283,6 +332,7 @@ pub async fn request(
     if !trusted_url(value) { return Err(UpdateError::new("更新只允许访问 Huzfapi 官网或 GitHub Releases")); }
     let download = download_url(value);
     let valid: fn(&str) -> bool = if api_url(value) { api_url }
+        else if magpie_download_url(value) { magpie_download_url }
         else if plugin_download_url(value) { plugin_download_url }
         else if download_url(value) { download_url }
         else { trusted_url };
@@ -335,6 +385,8 @@ pub async fn fetch_bytes(value: &str, limit: usize) -> Result<Vec<u8>, UpdateErr
         } else if origin == CDN_ORIGIN {
             (url.path().starts_with("/advertisements/") || url.path().starts_with("/huzfapi/community-icons/"))
                 && url.query().is_none()
+        } else if origin == MAGPIE_CDN_ORIGIN {
+            url.path().starts_with("/agent2api/community-icons/") && url.query().is_none()
         } else {
             false
         }
@@ -436,6 +488,18 @@ mod tests {
         assert!(!plugin_download_url(
             "https://example.com/downloads/plugins/demo/v1/demo.zip"
         ));
+    }
+
+    #[test]
+    fn magpie_catalog_uses_agent2api_without_enabling_huzfapi_site() {
+        assert!(magpie_url(MAGPIE_CATALOG_URL));
+        assert!(api_url(MAGPIE_CATALOG_URL));
+        assert!(api_url(MAGPIE_LEGACY_CATALOG_URL));
+        assert!(magpie_download_url(
+            "https://cdn.agent2api.dev/agent2api/plugins/demo/v1/demo.tgz"
+        ));
+        assert!(!magpie_url("https://agent2api.dev/api/updates/app.json"));
+        assert!(unavailable_site(&url::Url::parse(CDN_PLUGIN_CATALOG_URL).unwrap()));
     }
 
     #[test]

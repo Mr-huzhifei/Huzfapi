@@ -1,12 +1,12 @@
 use crate::server::core::update::website as official;
 
-pub(super) const CATALOG: &str = official::CDN_COMMUNITY_CATALOG_URL;
-pub(super) const LEGACY_CATALOG: &str = "https://huzfapi.invalid/api/plugins/community/catalog";
-pub(super) const REGISTRY: &str = official::CDN_COMMUNITY_REGISTRY_URL;
-pub(super) const LEGACY_REGISTRY: &str = "https://huzfapi.invalid/api/plugins/community/registry";
-pub(super) const DISTRIBUTION: &str = official::CDN_COMMUNITY_DISTRIBUTION_URL;
-pub(super) const LEGACY_DISTRIBUTION: &str = "https://huzfapi.invalid/api/plugins/community/distribution";
-const BASE: &str = "https://huzfapi.invalid/api/plugins/community";
+pub(super) const CATALOG: &str = official::MAGPIE_CATALOG_URL;
+pub(super) const LEGACY_CATALOG: &str = official::MAGPIE_LEGACY_CATALOG_URL;
+pub(super) const REGISTRY: &str = official::MAGPIE_REGISTRY_URL;
+pub(super) const LEGACY_REGISTRY: &str = official::MAGPIE_LEGACY_REGISTRY_URL;
+pub(super) const DISTRIBUTION: &str = official::MAGPIE_DISTRIBUTION_URL;
+pub(super) const LEGACY_DISTRIBUTION: &str = official::MAGPIE_LEGACY_DISTRIBUTION_URL;
+const BASE: &str = official::MAGPIE_PLUGIN_BASE;
 
 pub(super) fn url(kind: &str, parameters: &[(&str, &str)]) -> Result<String, String> {
     let mut url = url::Url::parse(&format!("{BASE}/{kind}")).map_err(|_| "官网插件地址无效")?;
@@ -16,9 +16,9 @@ pub(super) fn url(kind: &str, parameters: &[(&str, &str)]) -> Result<String, Str
 
 fn convert(value: &str) -> Result<String, String> {
     let original = url::Url::parse(value).map_err(|_| "插件来源地址无效")?;
-    if official::trusted_url(value) && (original.path().starts_with("/api/plugins/community/")
-        || original.path().starts_with("/huzfapi/feeds/community/")
-        || official::download_url(value)) { return Ok(value.to_string()); }
+    if official::magpie_url(value) && (original.path().starts_with("/api/plugins/community/")
+        || original.path().starts_with("/agent2api/feeds/community/")
+        || official::magpie_download_url(value)) { return Ok(value.to_string()); }
     let parts: Vec<_> = original.path_segments().ok_or("插件来源缺少路径")?.collect();
     let decode = |value: &str| url::form_urlencoded::parse(format!("value={value}").as_bytes()).next().map(|(_, value)| value.into_owned()).unwrap_or_default();
     match original.host_str().unwrap_or("") {
@@ -82,7 +82,7 @@ async fn request_with_mode(value: &str, timeout_ms: Option<u64>, live: bool) -> 
     let mut url = convert(value)?;
     if live {
         if let Ok(mut parsed) = url::Url::parse(&url) {
-            if parsed.origin().ascii_serialization() == official::ORIGIN
+            if parsed.origin().ascii_serialization() == official::MAGPIE_ORIGIN
                 && parsed.path().starts_with("/api/plugins/community/")
             {
                 parsed.query_pairs_mut().append_pair("live", "1");
