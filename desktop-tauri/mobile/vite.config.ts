@@ -66,6 +66,11 @@ function swBuildStamp(): Plugin {
         if (fs.existsSync(file)) hash.update(normalizeEol(fs.readFileSync(file)))
       }
       hash.update(normalizeEol(fs.readFileSync(path.resolve(__dirname, '../ui/aliyun-captcha.js'))))
+      // 图标是二进制，不能做换行转换。单独替换品牌图时也要更新预缓存。
+      hash.update(normalizeEol(fs.readFileSync(path.resolve(__dirname, 'public/manifest.webmanifest'))))
+      for (const name of ['huzf-16', 'huzf-32', 'app-icon-180', 'app-icon-192', 'app-icon-512', 'app-icon-maskable-512']) {
+        hash.update(fs.readFileSync(path.resolve(__dirname, '../ui/assets', name + '.png')))
+      }
       // 12 位十六进制足够区分版本，也不会把缓存名拉得太长
       const stamp = hash.digest('hex').slice(0, 12)
 
@@ -120,7 +125,7 @@ function apkBundle(): Plugin {
         fs.cpSync(providersSrc, providersOut, { recursive: true })
       }
       // 应用图标（登录页 / 空态可能用到）
-      for (const name of ['app-icon-192.png', 'app-icon-512.png']) {
+      for (const name of ['huzf-16.png', 'huzf-32.png', 'app-icon-192.png', 'app-icon-512.png']) {
         const file = path.join(source, 'assets', name)
         if (fs.existsSync(file)) {
           fs.mkdirSync(path.join(root, 'assets'), { recursive: true })
