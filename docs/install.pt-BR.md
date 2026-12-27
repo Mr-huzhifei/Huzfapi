@@ -220,7 +220,11 @@ bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/main/inst
 
 O diretório padrão é `/www/wwwroot/huzfapi`. Sem opções, acesse a porta 3065 diretamente. Com `--domain api.example.com`, o backend escuta apenas localmente e o script gera `baota-reverse-proxy.conf`. Insira o bloco `location /` no site, teste e recarregue o Nginx. Os arquivos do site são preservados. Mantenha o diretório de implantação fora da raiz pública.
 
-Para atualizar, repita o mesmo comando com o mesmo `--dir`. Faça backup de `.env` e `data/` juntos. Antes de mudar de modo, faça backup e pare o serviço anterior. Veja `--help` em cada script.
+**Como atualizar uma instalação**
+
+Faça backup de `.env` e `data/` juntos e execute `git branch --show-current` no diretório de implantação. Mantenha o mesmo script e o mesmo caminho em `--dir`. Novas instalações usam a branch `main` por padrão. Se a branch atual for `beta`, acrescente `--branch beta` ao comando original.
+
+A opção `--branch` seleciona a branch do repositório de implantação e `--version` define a versão do pacote publicado. Antes de mudar o modo de implantação, faça backup e pare o serviço anterior. Para ver as opções, execute cada script com `--help`.
 
 ### Compilação manual
 

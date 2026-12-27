@@ -220,7 +220,11 @@ bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/main/inst
 
 The default directory is `/www/wwwroot/huzfapi`. With no options, access port 3065 directly. Add `--domain api.example.com` to bind the backend to loopback and generate `baota-reverse-proxy.conf`. Put the `location /` block in your site, test and reload Nginx. The script leaves site files untouched. Keep the deployment directory outside the public document root.
 
-To update, use the same entry point and `--dir`. Back up `.env` and `data/` together. Back up and stop the original service before switching modes. Run each script with `--help` for details.
+**Updating an existing deployment**
+
+Back up `.env` and `data/` together, then run `git branch --show-current` in the deployment directory. Reuse the same script and `--dir` path. New installations default to `main`. If the directory uses `beta`, append `--branch beta` to the original command.
+
+`--branch` selects the branch of the deployment repository. `--version` selects the release package version. Back up and stop the original service before switching modes. Run each script with `--help` for details.
 
 ### Manual build
 

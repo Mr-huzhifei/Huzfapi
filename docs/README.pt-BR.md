@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="../desktop-tauri/src-tauri/icons/icon.png" width="72" height="72" alt="" />
+<img src="../desktop-tauri/ui/assets/huzf-login-logo.png" width="128" height="128" alt="Huzfapi" />
 
 # Huzfapi
 

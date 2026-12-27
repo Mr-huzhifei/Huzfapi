@@ -232,7 +232,11 @@ bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/main/inst
 
 默认目录为 `/www/wwwroot/huzfapi`。不加参数时直连 3065。加 `--domain api.example.com` 后，后端仅绑定本机并生成 `baota-reverse-proxy.conf`。将其中的 `location /` 放入对应站点，检查并重载 Nginx。脚本不会改写站点。不要把部署目录作为公开的静态网站根目录。
 
-用同一个入口和 `--dir` 路径重跑即可更新。`.env` 保存配置，`data/` 保存数据，请一起备份。切换模式前先备份并停止原服务。参数说明见各脚本的 `--help`。
+**升级已有部署**
+
+先备份 `.env` 和 `data/`，在部署目录中运行 `git branch --show-current` 查看当前分支。沿用原入口和 `--dir` 路径。新装默认使用 `main`，原目录若使用 `beta`，请在原命令末尾加上 `--branch beta`。
+
+`--branch` 选择部署仓库的分支，`--version` 指定发行包版本。切换部署方式前请先备份并停止原服务。其他参数见各脚本的 `--help`。
 
 ### 手动构建
 

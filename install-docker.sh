@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Huzfapi for Linux + Docker Compose. install.sh defaults to the Baota layout.
 set -Eeuo pipefail
+readonly default_branch=main
 die() { printf '错误：%s\n' "$*" >&2; exit 1; }
 usage() {
-  cat <<'HELP'
+  cat <<HELP
 用法：bash install-docker.sh [--proxy | --baota] [选项]
   默认通过 Docker Compose 运行已校验的 Linux 发行包，不在服务器上编译 Rust。
   --proxy                同时运行 Caddy。无域名使用 HTTP，有域名自动申请 HTTPS
@@ -20,7 +21,7 @@ usage() {
   --version vX.Y.Z       指定发行包版本（默认 latest）
   --build                改为使用仓库源码构建镜像
   --repo URL             自定义 Git 仓库
-  --branch NAME          Git 分支（默认 beta）
+  --branch NAME          部署仓库的 Git 分支（默认 $default_branch，可用 HUZFAPI_BRANCH 指定）
   --skip-update          重用本地代码，跳过 git fetch
   -h, --help             显示帮助
 HELP
@@ -28,7 +29,7 @@ HELP
 
 mode=docker
 repo=${HUZFAPI_REPO_URL:-https://github.com/Mr-huzhifei/Huzfapi.git}
-branch=${HUZFAPI_BRANCH:-main}
+branch=${HUZFAPI_BRANCH:-$default_branch}
 dir=${HUZFAPI_DIR:-}
 port=${HUZFAPI_HOST_PORT:-}
 bind=${HUZFAPI_BIND_ADDRESS:-}

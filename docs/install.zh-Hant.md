@@ -234,7 +234,11 @@ bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/main/inst
 
 預設目錄為 `/www/wwwroot/huzfapi`。不加參數時直連 3065。加上 `--domain api.example.com` 會將後端綁定本機並產生 `baota-reverse-proxy.conf`。請將 `location /` 加入對應網站，檢查並重新載入 Nginx。指令碼不會改寫網站設定。請勿將部署目錄設為公開網站的根目錄。
 
-以相同的入口和 `--dir` 路徑重新執行即可更新。請一起備份 `.env` 和 `data/`。切換模式前請先備份並停止原服務。各指令碼的 `--help` 提供參數說明。
+**更新既有部署**
+
+請先一起備份 `.env` 與 `data/`，再於部署目錄執行 `git branch --show-current` 確認目前的分支。沿用相同的指令碼和 `--dir` 路徑。新安裝時預設使用 `main`，若原分支為 `beta`，請在原指令末尾加上 `--branch beta`。
+
+`--branch` 選擇部署儲存庫的分支，`--version` 指定發行套件版本。切換部署方式前請先備份並停止原服務。各指令碼的 `--help` 提供參數說明。
 
 ### 手動建置
 

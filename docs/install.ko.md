@@ -220,7 +220,11 @@ bash <(curl -fLs https://raw.githubusercontent.com/Mr-huzhifei/Huzfapi/main/inst
 
 기본 디렉터리는 `/www/wwwroot/huzfapi`입니다. 옵션 없이 실행하면 3065로 직접 접속합니다. `--domain api.example.com`을 추가하면 백엔드를 로컬로 제한하고 `baota-reverse-proxy.conf`를 생성합니다. 해당 사이트에 `location /` 블록을 넣고 Nginx를 검사한 후 다시 로드하세요. 스크립트는 기존 사이트를 변경하지 않습니다. 배포 디렉터리를 공개 웹 루트로 사용하지 마세요.
 
-같은 스크립트와 `--dir` 경로로 다시 실행해 업데이트합니다. `.env`와 `data/`를 함께 백업하세요. 모드를 변경하기 전에 백업하고 기존 서비스를 중지하세요. 각 스크립트의 `--help`에서 옵션을 확인하세요.
+**기존 배포 업데이트**
+
+`.env`와 `data/`를 함께 백업한 다음 배포 디렉터리에서 `git branch --show-current`를 실행해 현재 브랜치를 확인하세요. 기존 스크립트와 `--dir` 경로를 그대로 사용하세요. 새로 설치할 때 기본 브랜치는 `main`입니다. 기존 브랜치가 `beta`라면 원래 명령 끝에 `--branch beta`를 추가하세요.
+
+`--branch`는 배포 저장소의 브랜치를, `--version`은 릴리스 패키지의 버전을 지정합니다. 배포 방식을 변경하기 전에 백업하고 기존 서비스를 중지하세요. 각 스크립트의 `--help`에서 옵션을 확인하세요.
 
 ### 수동 빌드
 
