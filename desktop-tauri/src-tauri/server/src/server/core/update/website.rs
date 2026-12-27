@@ -17,7 +17,7 @@ pub const GITHUB_RAW_ORIGIN: &str = "https://raw.githubusercontent.com";
 pub const GITHUB_ASSETS_ORIGIN: &str = "https://release-assets.githubusercontent.com";
 pub const GITHUB_OBJECTS_ORIGIN: &str = "https://objects.githubusercontent.com";
 pub const RELEASES_REPO: &str = "Mr-huzhifei/Huzfapi";
-pub const PLUGIN_BASE: &str = "https://huzfapi.invalid/api/plugins";
+pub const PLUGIN_BASE: &str = "https://agent2api.dev/api/plugins";
 pub const CDN_ORIGIN: &str = "https://cdn.huzfapi.invalid";
 pub const CDN_FEEDS_BASE: &str = "https://cdn.huzfapi.invalid/huzfapi/feeds";
 /// 更新索引由本仓库维护（updates/app.json），经 GitHub raw 分发。
@@ -26,11 +26,13 @@ pub const CDN_APP_INDEX_URL: &str = "https://raw.githubusercontent.com/Mr-huzhif
 pub const APP_INDEX_FALLBACK_URL: &str = "https://github.com/Mr-huzhifei/Huzfapi/raw/main/updates/app.json";
 /// 发布列表直接取 GitHub Releases API；数组形态不会被当作官网 feed 采用，随后走标准 API 分支。
 pub const CDN_RELEASES_URL: &str = "https://api.github.com/repos/Mr-huzhifei/Huzfapi/releases?per_page=30";
-pub const CDN_PLUGIN_CATALOG_URL: &str = "https://cdn.huzfapi.invalid/huzfapi/feeds/plugins/catalog.json";
-pub const CDN_COMMUNITY_WASM_CATALOG_URL: &str = "https://cdn.huzfapi.invalid/huzfapi/feeds/plugins/community-wasm.json";
-pub const API_COMMUNITY_WASM_CATALOG_URL: &str = "https://huzfapi.invalid/api/plugins/community-wasm/catalog";
-pub const CDN_COMMUNITY_PLUGINS_CATALOG_URL: &str = "https://cdn.huzfapi.invalid/huzfapi/feeds/plugins/community-plugins.json";
-pub const API_COMMUNITY_PLUGINS_CATALOG_URL: &str = "https://huzfapi.invalid/api/plugins/community-plugins/catalog";
+// Huzfapi 独立站尚未部署时，提供商目录复用兼容的 Agent2API 公开清单。
+// 清单与插件下载仍经过下方 URL 白名单校验；独立站就绪后可切回 Huzfapi 自有源。
+pub const CDN_PLUGIN_CATALOG_URL: &str = "https://cdn.agent2api.dev/agent2api/feeds/plugins/catalog.json";
+pub const CDN_COMMUNITY_WASM_CATALOG_URL: &str = "https://cdn.agent2api.dev/agent2api/feeds/plugins/community-wasm.json";
+pub const API_COMMUNITY_WASM_CATALOG_URL: &str = "https://agent2api.dev/api/plugins/community-wasm/catalog";
+pub const CDN_COMMUNITY_PLUGINS_CATALOG_URL: &str = "https://cdn.agent2api.dev/agent2api/feeds/plugins/community-plugins.json";
+pub const API_COMMUNITY_PLUGINS_CATALOG_URL: &str = "https://agent2api.dev/api/plugins/community-plugins/catalog";
 pub const CDN_COMMUNITY_CATALOG_URL: &str = "https://cdn.huzfapi.invalid/huzfapi/feeds/community/catalog.json";
 pub const CDN_COMMUNITY_DISTRIBUTION_URL: &str = "https://cdn.huzfapi.invalid/huzfapi/feeds/community/distribution.json";
 pub const CDN_COMMUNITY_REGISTRY_URL: &str = "https://cdn.huzfapi.invalid/huzfapi/feeds/community/registry.json";
@@ -98,7 +100,8 @@ fn percent_decode_segment(value: &str) -> Option<String> {
 
 fn magpie_url_parts(url: &url::Url) -> bool {
     let origin = url.origin().ascii_serialization();
-    (origin == MAGPIE_ORIGIN && url.path().starts_with("/api/plugins/"))
+    (origin == MAGPIE_ORIGIN
+        && (url.path().starts_with("/api/plugins/") || url.path().starts_with("/downloads/plugins/")))
         || (origin == MAGPIE_CDN_ORIGIN
             && (url.path().starts_with("/agent2api/feeds/community/")
                 || url.path().starts_with("/agent2api/feeds/plugins/")
@@ -121,7 +124,7 @@ pub fn magpie_download_url(value: &str) -> bool {
     url::Url::parse(value).is_ok_and(|url| {
         magpie_url(value)
             && ((url.origin().ascii_serialization() == MAGPIE_ORIGIN
-                && url.path().starts_with("/api/plugins/"))
+                && (url.path().starts_with("/api/plugins/") || url.path().starts_with("/downloads/plugins/")))
                 || (url.origin().ascii_serialization() == MAGPIE_CDN_ORIGIN
                     && url.path().starts_with("/agent2api/plugins/")))
     })
@@ -458,11 +461,25 @@ mod tests {
         assert!(download_url(&asset));
         assert!(!unavailable_site(&url::Url::parse(&asset).unwrap()));
         assert!(!download_url("https://github.com/other/project/releases/download/v1.0.0/Huzfapi.apk"));
-        if !site_configured() {
-            for source in [CDN_PLUGIN_CATALOG_URL, PLUGIN_BASE] {
-                assert!(unavailable_site(&url::Url::parse(source).unwrap()));
-            }
-        }
+        assert!(api_url(PLUGIN_BASE));
+    }
+
+    #[test]
+    fn agent2api_provider_catalog_and_assets_are_allowed() {
+        assert!(api_url(CDN_PLUGIN_CATALOG_URL));
+        assert!(api_url(CDN_COMMUNITY_WASM_CATALOG_URL));
+        assert!(api_url(CDN_COMMUNITY_PLUGINS_CATALOG_URL));
+        assert!(api_url(API_COMMUNITY_WASM_CATALOG_URL));
+        assert!(api_url(API_COMMUNITY_PLUGINS_CATALOG_URL));
+        assert!(magpie_download_url(
+            "https://agent2api.dev/downloads/plugins/demo/v1/demo-wasm32-unknown-unknown.zip"
+        ));
+        assert!(magpie_download_url(
+            "https://agent2api.dev/api/plugins/community-plugins/download?repo=owner%2Frepo&tag=v1&asset=demo.zip"
+        ));
+        assert!(trusted_url(
+            "https://cdn.agent2api.dev/agent2api/community-icons/demo.png"
+        ));
     }
 
     #[test]
