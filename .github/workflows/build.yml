@@ -51,7 +51,8 @@ jobs:
   macos:
     needs: preflight
     name: macOS 桌面端
-    runs-on: macos-latest
+    # 与 Rust 测试使用同一类构建机，避免 ARM64 队列超时。仍构建双架构包。
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v7
 
@@ -87,6 +88,15 @@ jobs:
           cd dist
           for file in *.dmg; do
             hdiutil verify "$file"
+            mount_dir=$(mktemp -d)
+            hdiutil attach "$file" -readonly -nobrowse -mountpoint "$mount_dir"
+            trap 'hdiutil detach "$mount_dir"' EXIT
+            app="$RUNNER_TEMP/Huzfapi.app"
+            ditto "$mount_dir/Huzfapi.app" "$app"
+            hdiutil detach "$mount_dir"
+            trap - EXIT
+            binary=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")
+            lipo "$app/Contents/MacOS/$binary" -verify_arch x86_64 arm64
             shasum -a 256 "$file" > "$file.sha256"
           done
           ls -lh
@@ -199,6 +209,12 @@ jobs:
           cp target/release/bundle/appimage/*.AppImage dist/
           cd dist
           test "$(dpkg-deb --field ./*.deb Architecture)" = amd64
+          dpkg-deb --extract ./*.deb "$RUNNER_TEMP/deb"
+          test -x "$RUNNER_TEMP/deb/usr/bin/huzfapi"
+          ./*.AppImage --appimage-extract >/dev/null
+          test -x squashfs-root/AppRun
+          test -x squashfs-root/usr/bin/huzfapi
+          mv squashfs-root "$RUNNER_TEMP/appimage"
           for file in *.deb *.AppImage; do
             sha256sum "$file" > "$file.sha256"
           done

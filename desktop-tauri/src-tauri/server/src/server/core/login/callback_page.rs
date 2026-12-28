@@ -8,13 +8,17 @@
 
 use axum::http::{header, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
+use base64::{engine::general_purpose::STANDARD, Engine};
 
 use super::LoginCallbackSubmission;
 use crate::server::core::branding::DEFAULT_NAME;
 use crate::server::core::providers;
 use crate::server::errors::GatewayError;
 
-const CSP_HEADER: &str = "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'";
+const CSP_HEADER: &str =
+    "default-src 'none'; img-src data:; style-src 'unsafe-inline'; frame-ancestors 'none'";
+// 本机回环监听器只返回这份 HTML，不能再向它请求静态资源。
+const BRAND_ICON: &[u8] = include_bytes!("../../../../../../ui/assets/huzf-32.png");
 
 #[derive(Clone, Copy)]
 enum CallbackKind {
@@ -216,6 +220,7 @@ fn raw_http_html(status_code: u16, reason: &str, body: &str) -> String {
 
 fn render_html(page: &CallbackPage<'_>) -> String {
     let brand_name = escape_html(DEFAULT_NAME);
+    let logo = STANDARD.encode(BRAND_ICON);
     let title = escape_html(page.title);
     let desc = escape_html(page.desc);
     let hint = escape_html(page.hint);
@@ -239,20 +244,13 @@ fn render_html(page: &CallbackPage<'_>) -> String {
 <meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\
 <meta name=\"color-scheme\" content=\"light dark\">\
 <title>{brand_name} · {title}</title>\
+<link rel=\"icon\" type=\"image/png\" href=\"data:image/png;base64,{logo}\">\
 <style>{PAGE_CSS}</style>\
 </head>\
 <body>\
 <main class=\"card {tone}\" role=\"main\">\
 <div class=\"brand\">\
-<svg width=\"22\" height=\"22\" viewBox=\"0 0 24 24\" aria-hidden=\"true\" class=\"brand-logo\">\
-<rect width=\"24\" height=\"24\" rx=\"5.4\" fill=\"#007AFF\"/>\
-<g fill=\"none\" stroke=\"#fff\" stroke-width=\"2.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\
-<path d=\"M5.23 9.24h10.71\"/>\
-<path d=\"M15.94 6.72 18.77 9.24 15.94 11.76\"/>\
-<path d=\"M18.77 14.76H8.06\"/>\
-<path d=\"M8.06 12.24 5.23 14.76 8.06 17.28\"/>\
-</g>\
-</svg>\
+<img class=\"brand-logo\" width=\"22\" height=\"22\" alt=\"\" src=\"data:image/png;base64,{logo}\">\
 <span class=\"brand-name\">{brand_name}</span>{provider_html}\
 </div>\
 <div class=\"icon\">{icon}</div>\
@@ -381,3 +379,21 @@ box-shadow:0 2px 10px rgba(0,0,0,.45),0 22px 48px -20px rgba(0,0,0,.85)\
 .tone-error .hint{background:rgba(239,68,68,.12);border-color:rgba(248,113,113,.28);color:#FCA5A5}\
 .tone-error .dot{background:#F87171}\
 }";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn callback_uses_embedded_huzf_icon_for_tab_and_card() {
+        let logo = format!("data:image/png;base64,{}", STANDARD.encode(BRAND_ICON));
+        for page in [success_page(None), accepted_page(None)] {
+            let html = render_html(&page);
+            assert!(html.contains(&format!("href=\"{logo}\"")));
+            assert!(html.contains(&format!("src=\"{logo}\"")));
+        }
+        let receipt = raw_receipt_response(false, "", "未通过");
+        assert!(receipt.contains("img-src data:"));
+        assert_eq!(receipt.matches(&logo).count(), 2);
+    }
+}

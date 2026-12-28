@@ -1,29 +1,22 @@
 #!/usr/bin/env node
 /**
- * 由 `desktop-tauri/ui/assets/huzf-512.png`（Huzfvpn 的 huzf 品牌图标）派生全套应用图标。
- *
- * 以前这份脚本手绘上游的苹果蓝 ⇄ 箭头；改名后如果再跑一次 `npm run build:icon`，
- * 旧图标就会被写回来，所以这里改成直接从入库的 huzf 图标缩放合成：
- *   · 桌面端 / PWA 图标：Huzfvpn 主色 #3d5fe0 圆角方底 + 居中的 huzf 图标；
- *   · maskable / Android 自适应前景：留出安全区，图标缩到 60%~62%；
- *   · iOS / Windows / macOS 容器：补齐 .ico（PNG 条目）与 .icns（824/1024 安全区）。
- *
- * 不依赖任何图形库：手写 PNG 解码（含调色板 + tRNS）、双线性采样、PNG 编码，
- * 以及 ICO / ICNS 容器。源图是 8bit RGBA、非隔行；解码器顺手支持 RGB 与索引色，
- * 这样换成另一张 huzf 源图也不会直接崩掉。
+ * 所有应用图标与启动画面均由登录页的透明原图生成，不二次缩放已有图标。
+ * 浏览器与面板保留透明底，安装图标使用品牌蓝，移动端按平台预留安全区。
+ * 仅依赖 Node 内置模块。npm run build:icon 生成文件，追加 -- --check 只校验、不写入。
  */
 
 import { deflateSync, inflateSync } from 'node:zlib';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, '..');
 const TAURI_ICONS = join(ROOT, 'desktop-tauri', 'src-tauri', 'icons');
 const UI_ASSETS = join(ROOT, 'desktop-tauri', 'ui', 'assets');
+const IOS_ASSETS = join(ROOT, 'desktop-tauri', 'mobile', 'ios', 'App', 'App', 'Assets.xcassets');
 const MOBILE_RES = join(ROOT, 'desktop-tauri', 'mobile', 'android', 'app', 'src', 'main', 'res');
-const SOURCE = join(UI_ASSETS, 'huzf-512.png');
+const SOURCE = join(UI_ASSETS, 'huzf-login-logo.png');
 
 /** Huzfvpn 登录页的 --page-primary，浅色/深色主题下都能托住米白色的 huzf 图形。 */
 const ICON_BG = [0x3d, 0x5f, 0xe0];
@@ -154,18 +147,28 @@ function chunk(type, data) {
   return Buffer.concat([length, body, crc]);
 }
 
-function encodePng(width, height, rgba) {
-  const stride = width * 4;
+function encodePng(width, height, rgba, opaque = false) {
+  const stride = width * (opaque ? 3 : 4);
   const raw = Buffer.alloc((stride + 1) * height);
   for (let y = 0; y < height; y++) {
     raw[y * (stride + 1)] = 0; // filter: none
-    rgba.copy(raw, y * (stride + 1) + 1, y * stride, (y + 1) * stride);
+    let offset = y * (stride + 1) + 1;
+    if (opaque) {
+      for (let i = y * width * 4; i < (y + 1) * width * 4; i += 4) {
+        if (rgba[i + 3] !== 255) throw new Error('不透明图标存在透明像素');
+        raw[offset++] = rgba[i];
+        raw[offset++] = rgba[i + 1];
+        raw[offset++] = rgba[i + 2];
+      }
+    } else {
+      rgba.copy(raw, offset, y * stride, (y + 1) * stride);
+    }
   }
   const ihdr = Buffer.alloc(13);
   ihdr.writeUInt32BE(width, 0);
   ihdr.writeUInt32BE(height, 4);
   ihdr[8] = 8;   // bit depth
-  ihdr[9] = 6;   // RGBA
+  ihdr[9] = opaque ? 2 : 6; // RGB 或 RGBA
   return Buffer.concat([
     PNG_MAGIC,
     chunk('IHDR', ihdr),
@@ -202,6 +205,27 @@ function sample(img, x, y) {
   return [out[0] / out[3], out[1] / out[3], out[2] / out[3], out[3]];
 }
 
+// 小图标按像素覆盖面积在预乘空间下采样，避免双线性单点采样丢掉细线。
+function sampleArea(img, sx, sy, step) {
+  const left = sx + (1 - step) / 2;
+  const top = sy + (1 - step) / 2;
+  const right = left + step;
+  const bottom = top + step;
+  let r = 0, g = 0, b = 0, a = 0;
+  for (let y = Math.max(0, Math.floor(top)); y < Math.min(bottom, img.height); y++) {
+    const dy = Math.min(bottom, y + 1) - Math.max(top, y);
+    for (let x = Math.max(0, Math.floor(left)); x < Math.min(right, img.width); x++) {
+      const i = (y * img.width + x) * 4;
+      const weight = dy * (Math.min(right, x + 1) - Math.max(left, x)) * img.rgba[i + 3];
+      r += img.rgba[i] * weight;
+      g += img.rgba[i + 1] * weight;
+      b += img.rgba[i + 2] * weight;
+      a += weight;
+    }
+  }
+  return a ? [r / a, g / a, b / a, a / (255 * step * step)] : [0, 0, 0, 0];
+}
+
 /** 圆角方形覆盖率（1px 抗锯齿）。 */
 function roundedCoverage(size, x, y) {
   const half = size / 2;
@@ -226,19 +250,18 @@ function circleCoverage(size, x, y) {
 function compose(img, size, { scale = LOGO_SCALE, background = ICON_BG, shape = 'rounded' } = {}) {
   const content = size * scale;
   const offset = (size - content) / 2;
+  const step = img.width / content;
   const pixels = Buffer.alloc(size * size * 4);
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
       let [r, g, b, a] = background ? [...background, 1] : [0, 0, 0, 0];
       const sx = ((x + 0.5 - offset) / content) * img.width - 0.5;
       const sy = ((y + 0.5 - offset) / content) * img.height - 0.5;
-      if (sx >= -1 && sx <= img.width && sy >= -1 && sy <= img.height) {
-        const [sr, sg, sb, sa] = sample(img, sx, sy);
-        r = sr * sa + r * (1 - sa);
-        g = sg * sa + g * (1 - sa);
-        b = sb * sa + b * (1 - sa);
-        a = sa + a * (1 - sa);
-      }
+      const [sr, sg, sb, sa] = step > 1 ? sampleArea(img, sx, sy, step) : sample(img, sx, sy);
+      r = background ? sr * sa + r * (1 - sa) : sr;
+      g = background ? sg * sa + g * (1 - sa) : sg;
+      b = background ? sb * sa + b * (1 - sa) : sb;
+      a = background ? 1 : sa;
       if (shape === 'rounded') a *= roundedCoverage(size, x, y);
       else if (shape === 'circle') a *= circleCoverage(size, x, y);
       const o = (y * size + x) * 4;
@@ -253,12 +276,55 @@ function compose(img, size, { scale = LOGO_SCALE, background = ICON_BG, shape = 
 
 const pngCache = new Map();
 function png(size, opts) {
-  const key = `${size}:${opts?.scale ?? LOGO_SCALE}:${opts?.background ?? 'bg'}:${opts?.shape ?? 'rounded'}`;
-  if (!pngCache.has(key)) pngCache.set(key, encodePng(size, size, compose(source, size, opts)));
+  const key = JSON.stringify([size, opts]);
+  if (!pngCache.has(key)) pngCache.set(key, encodePng(size, size, compose(source, size, opts), opts?.opaque));
   return pngCache.get(key);
 }
 
+// Node 自带的 zlib 版本可能不同。快速路径比较原始字节，压缩差异则按像素核对。
+// ICO / ICNS 的每个尺寸都单独核对，不能仅比较容器中最大的一张图。
+function sameImage(actual, expected) {
+  if (actual.equals(expected)) return true;
+  if (expected.subarray(0, 8).equals(PNG_MAGIC)) {
+    const a = decodePng(actual);
+    const b = decodePng(expected);
+    return actual[25] === expected[25] && a.width === b.width && a.height === b.height && a.rgba.equals(b.rgba);
+  }
+  if (expected.toString('ascii', 0, 4) === 'icns') {
+    if (actual.toString('ascii', 0, 4) !== 'icns' || actual.readUInt32BE(4) !== actual.length) return false;
+    let i = 8, j = 8;
+    while (j < expected.length) {
+      if (!actual.subarray(i, i + 4).equals(expected.subarray(j, j + 4))) return false;
+      const next = i + actual.readUInt32BE(i + 4);
+      const end = j + expected.readUInt32BE(j + 4);
+      if (!sameImage(actual.subarray(i + 8, next), expected.subarray(j + 8, end))) return false;
+      i = next;
+      j = end;
+    }
+    return i === actual.length;
+  }
+  if (!actual.subarray(0, 6).equals(expected.subarray(0, 6))) return false;
+  for (let i = 6; i < 6 + 16 * expected.readUInt16LE(4); i += 16) {
+    if (!actual.subarray(i, i + 8).equals(expected.subarray(i, i + 8))) return false;
+    const entry = buf => {
+      const start = buf.readUInt32LE(i + 12);
+      return buf.subarray(start, start + buf.readUInt32LE(i + 8));
+    };
+    if (!sameImage(entry(actual), entry(expected))) return false;
+  }
+  return true;
+}
+
+const check = process.argv.includes('--check');
+let count = 0;
 function emit(path, buffer) {
+  count++;
+  if (check) {
+    if (!existsSync(path) || !sameImage(readFileSync(path), buffer)) {
+      throw new Error(`图标缺失或未同步：${relative(ROOT, path)}，请执行 npm run build:icon 并重建手机端`);
+    }
+    return;
+  }
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, buffer);
 }
@@ -278,6 +344,12 @@ const desktopSizes = [
   ['Square284x284Logo.png', 284], ['Square310x310Logo.png', 310], ['StoreLogo.png', 50],
 ];
 for (const [name, size] of desktopSizes) emit(join(TAURI_ICONS, name), png(size));
+
+// 标签页、标题栏、侧栏与旧版资源路径均使用同一透明图标。
+const transparent = { scale: 1, background: null, shape: 'none' };
+for (const size of [16, 24, 32, 64, 192, 512]) {
+  emit(join(UI_ASSETS, `huzf-${size}.png`), png(size, transparent));
+}
 
 // PWA：普通图标可带圆角与透明边，maskable 必须满铺、不透明且关键内容落在安全圆内。
 for (const size of [180, 192, 512]) emit(join(UI_ASSETS, `app-icon-${size}.png`), png(size));
@@ -313,12 +385,49 @@ const iosIcons = [
   ['AppIcon-76x76@2x.png', 152], ['AppIcon-83.5x83.5@2x.png', 167],
   ['AppIcon-512@2x.png', 1024],
 ];
-const ios = { shape: 'square' };
+const ios = { shape: 'square', opaque: true };
 for (const [name, size] of iosIcons) emit(join(TAURI_ICONS, 'ios', name), png(size, ios));
 emit(
-  join(ROOT, 'desktop-tauri', 'mobile', 'ios', 'App', 'App', 'Assets.xcassets', 'AppIcon.appiconset', 'AppIcon-512@2x.png'),
+  join(IOS_ASSETS, 'AppIcon.appiconset', 'AppIcon-512@2x.png'),
   png(1024, ios),
 );
+
+// 启动画面沿用原生工程的尺寸和浅色背景；macOS 四周需要透明留白。
+function centeredIcon(width, height, size, background) {
+  const pixels = Buffer.alloc(width * height * 4);
+  if (background) pixels.fill(Buffer.from([...background, 255]));
+  const icon = compose(source, size);
+  const left = Math.floor((width - size) / 2);
+  const top = Math.floor((height - size) / 2);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const i = (y * size + x) * 4;
+      const j = ((top + y) * width + left + x) * 4;
+      const alpha = icon[i + 3] / 255;
+      for (let k = 0; k < 3; k++) {
+        pixels[j + k] = background ? Math.round(icon[i + k] * alpha + background[k] * (1 - alpha)) : icon[i + k];
+      }
+      pixels[j + 3] = background ? 255 : icon[i + 3];
+    }
+  }
+  return encodePng(width, height, pixels, Boolean(background));
+}
+
+const splashBg = [0xf3, 0xf3, 0xf6];
+for (const [density, w, h] of [
+  ['mdpi', 480, 320], ['hdpi', 800, 480], ['xhdpi', 1280, 720],
+  ['xxhdpi', 1600, 960], ['xxxhdpi', 1920, 1280],
+]) {
+  const size = Math.round(h * 0.22);
+  const landscape = centeredIcon(w, h, size, splashBg);
+  if (density === 'mdpi') emit(join(MOBILE_RES, 'drawable', 'splash.png'), landscape);
+  emit(join(MOBILE_RES, `drawable-land-${density}`, 'splash.png'), landscape);
+  emit(join(MOBILE_RES, `drawable-port-${density}`, 'splash.png'), centeredIcon(h, w, size, splashBg));
+}
+const splash = centeredIcon(2732, 2732, 520, splashBg);
+for (const suffix of ['', '-1', '-2']) {
+  emit(join(IOS_ASSETS, 'Splash.imageset', `splash-2732x2732${suffix}.png`), splash);
+}
 
 // ─── Windows .ico（PNG 条目，Vista 起支持）─────────────────
 
@@ -346,6 +455,7 @@ function encodeIco(entries) {
 
 const ico = encodeIco([16, 24, 32, 48, 64, 128, 256].map((size) => [size, png(size)]));
 emit(join(TAURI_ICONS, 'icon.ico'), ico);
+emit(join(UI_ASSETS, '..', 'favicon.ico'), encodeIco([16, 32, 64].map(size => [size, png(size, transparent)])));
 
 // ─── macOS .icns（Apple HIG 824/1024 安全区）───────────────
 //
@@ -369,7 +479,8 @@ function encodeIcns(entries) {
   return Buffer.concat([fileHeader, ...blocks]);
 }
 
-const macos = { scale: MACOS_CONTENT_SCALE, background: null, shape: 'none' };
-const icns = encodeIcns(ICNS_ENTRIES.map(([type, size]) => [type, png(size, macos)]));
+const icns = encodeIcns(ICNS_ENTRIES.map(([type, size]) => [
+  type, centeredIcon(size, size, 2 * Math.round(size * MACOS_CONTENT_SCALE / 2)),
+]));
 emit(join(TAURI_ICONS, 'icon.icns'), icns);
-console.log(`[icon] 已生成 ${desktopSizes.length + iosIcons.length + mipmaps.length * 6 + 5} 个 PNG/容器文件（icon.ico ${ico.length} bytes，icon.icns ${icns.length} bytes）`);
+console.log(`[icon] ${check ? '已验证' : '已生成'} ${count} 个文件（icon.ico ${ico.length} bytes，icon.icns ${icns.length} bytes）`);

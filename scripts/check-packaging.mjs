@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -86,4 +87,6 @@ const version = versions[0][1]
 if (process.env.GITHUB_REF_TYPE === 'tag') {
   assert(process.env.GITHUB_REF_NAME === `v${version}`, `标签 ${process.env.GITHUB_REF_NAME} 与 v${version} 不一致`)
 }
+// 打包直接使用入库图片，不能让旧的浏览器图标或某个平台的启动图随包发布。
+execFileSync(process.execPath, [path.join(root, 'build/make-icon.mjs'), '--check'], { stdio: 'inherit' })
 console.log(`打包配置通过：${version}，桌面及服务端 5 类作业，手机端 2 个手动作业。`)

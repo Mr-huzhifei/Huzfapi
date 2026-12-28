@@ -9,10 +9,10 @@
  * 矛盾：`/sw.js` 天然可以 scope 到 `/`。
  *
  * 构建脚本（vite.config.ts 的 swBuildStamp）把 `mobile/public/sw.js`
- * 复制到这里并写入时间戳，所以这个文件是产物 —— 改它请改源文件。
+ * 复制到这里并写入内容哈希，所以这个文件是产物 —— 改它请改源文件。
  *
  * ── 只拦截手机端，桌面端一字未变 ─────────────────────────────
- * scope 是 `/`，但下面的 fetch 处理只认 `/m` 与 `/m/*`，其余请求直接
+ * scope 是 `/`，但只处理手机端入口、外壳、词典和列出的应用图标。其余请求直接
  * return（浏览器按原样处理）。桌面面板与 `/api/*` 都不受影响。
  *
  * ── 三条策略，按资源性质分 ────────────────────────────────────
@@ -26,12 +26,12 @@
  *
  * ── 版本 ────────────────────────────────────────────────────
  * SW 的更新判据是文件内容。产物变了但 sw.js 不变时浏览器不会重装 SW，
- * 旧缓存会一直生效 —— 时间戳让每次构建都必然更新。
+ * 旧缓存会一直生效。构建时把图标、清单和前端产物一起计入缓存版本。
  * 新 SW 装好后不立刻 skipWaiting，而是等页面发消息 —— 否则用户正在
  * 填的表单会被一次自动刷新清掉。页面侧在设置页给「重启以更新」按钮。
  */
 
-const CACHE = 'huzfapi-mobile-8b1066e68c73'
+const CACHE = 'huzfapi-mobile-b2aedd617b29'
 
 /** 预缓存的外壳文件（相对 SW 所在目录，即 `ui/` 根） */
 const SHELL = [
@@ -41,6 +41,9 @@ const SHELL = [
   './m/manifest.webmanifest',
   './i18n.js',
   './aliyun-captcha.js',
+  './assets/huzf-16.png',
+  './assets/huzf-32.png',
+  './assets/app-icon-180.png',
   './assets/app-icon-192.png',
   './assets/app-icon-512.png',
   './assets/app-icon-maskable-512.png',
@@ -49,6 +52,7 @@ const SHELL = [
 /** 这个请求属不属于手机端（决定要不要拦） */
 function isMobileAsset(pathname) {
   if (pathname === '/m' || pathname === '/m.html') return true
+  if (pathname.startsWith('/assets/')) return SHELL.includes('.' + pathname)
   return pathname.startsWith('/m/') || pathname === '/i18n.js' || pathname === '/aliyun-captcha.js' || pathname.startsWith('/i18n/')
 }
 
@@ -156,10 +160,13 @@ self.addEventListener('fetch', event => {
     // 外壳：stale-while-revalidate —— 首屏秒开，后台拉新版留给下次
     event.respondWith(
       caches.open(CACHE).then(async cache => {
-        const cached = await cache.match(request)
+        // 网关给 HTML 中的图标追加 ?v=，离线时允许回退到本版本预缓存的同名图片。
+        const cached = await cache.match(request) ?? (url.pathname.startsWith('/assets/')
+          ? await cache.match(url.pathname)
+          : undefined)
         const network = fetch(request)
           .then(response => {
-            if (response.ok) void cache.put(request, response.clone())
+            if (response.ok && !response.redirected) void cache.put(request, response.clone())
             return response
           })
           .catch(() => cached)
