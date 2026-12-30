@@ -1,8 +1,10 @@
 # 提供商插件开发指南（WASM）
 
-**Huzfapi 1.0.0 改名后的兼容范围**
+**提供商兼容更新（随插件制作 Skill 1.0.15 提供）**
 
-这次调整了插件命名空间。原有插件不可直接视为兼容。提供商 WASM 需将宿主导入模块改为 `huzfapi`，重新构建并按 `huzfapi-pack-v1` 签名。采集器使用 `huzfapi-collector-v1` 签名。定时任务使用 `@huzfapi-task-plugin` 声明。同步修改包 ID 和清单引用并重新打包。请使用已适配的本地 SDK，下文的上游链接供查阅源码。当前构建未配置独立站及 CDN，自动收录与在线分发须另行部署。
+包含本次更新的宿主支持两套命名规则，均为 `protocol: 1`、`abi: 1`。以 `agent2api-wasm-` 开头的包 ID 对应 `agent2api` 导入模块和 `agent2api-pack-v1` 签名载荷，其他提供商仍对应 `huzfapi` 和 `huzfapi-pack-v1`。两者都只允许导入 `call`、`read`。安装和重启复验采用同一规则，官网包必须通过可信签名校验。所需能力已支持的原版包无需重建；修改 ID、权限或模块后必须重新构建并签名。
+
+`managed_login.custom_loopback_profiles` 可使用与内置 ID 相同的前缀，例如 `trae.pkce.v2`，但不能占用 `trae.pkce.v1` 等内置 ID 或重复声明。每组可声明 1–16 个不重复端口和 1–48 个精确的公网 HTTPS 授权来源。旧宿主可能拒绝共用前缀或超过原先 8 个端口、4 个来源的配置。仅升级制作 Skill 不能替代主程序更新。
 
 > 返回 [插件开发总览](./plugin-development.md)
 

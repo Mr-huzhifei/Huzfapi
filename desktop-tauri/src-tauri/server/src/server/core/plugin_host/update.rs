@@ -240,9 +240,15 @@ pub(super) fn pick_release_assets(
     id: &str,
     detail: Option<&PluginDetail>,
 ) -> Option<ReleaseAssets> {
-    let tag = detail
-        .map(|detail| detail.tag_template.as_str())
-        .unwrap_or("v{version}");
+    let default_tag;
+    let tag = if let Some(detail) = detail {
+        detail.tag_template.as_str()
+    } else if let Some(provider) = id.strip_prefix("agent2api-wasm-") {
+        default_tag = format!("wasm-{provider}-v{{version}}");
+        &default_tag
+    } else {
+        "v{version}"
+    };
     let version = release_version(release, tag)?;
     let template = detail
         .map(|detail| detail.asset_template.as_str())
@@ -306,6 +312,116 @@ pub(super) fn validate_release_urls(release: &Value, assets: &ReleaseAssets, id:
     Ok(())
 }
 
+// 上游产品版本号与本项目独立。按实际支持的 ABI 和能力过滤目录，
+// 不能以目录元数据代替解包后的权限清单校验、摘要校验或签名复验。
+fn compatible_provider(release: &Value) -> bool {
+    use super::wasm::manifest::{ABI, CAPABILITIES};
+    release["abi"].as_u64() == Some(u64::from(ABI))
+        && release["requires"].as_array().is_some_and(|items| {
+            items.len() <= CAPABILITIES.len() && items.iter().all(|item| {
+                item.as_str().is_some_and(|name| CAPABILITIES.contains(&name))
+            })
+        })
+}
+
+#[derive(Default)]
+struct Selection {
+    best: Option<ReleaseAssets>,
+    incompatible: Option<String>,
+}
+
+impl Selection {
+    fn consider(&mut self, candidate: ReleaseAssets) {
+        if self.best.as_ref().is_none_or(|best| compare_versions(&candidate.version, &best.version) == Some(1)) {
+            self.best = Some(candidate);
+        }
+    }
+
+    fn needs_history(&self) -> bool {
+        self.incompatible.as_ref().is_some_and(|newest| {
+            self.best.as_ref().is_none_or(|best| compare_versions(newest, &best.version) == Some(1))
+        })
+    }
+
+    fn finish(self) -> Option<ReleaseAssets> {
+        let mut best = self.best?;
+        if let Some(version) = self.incompatible.filter(|v| compare_versions(v, &best.version) == Some(1)) {
+            best.notes = format!(
+                "兼容版 v{}：上游 v{version} 需要当前主程序尚未支持的接口或能力。\n\n{}",
+                best.version, best.notes,
+            );
+        }
+        Some(best)
+    }
+}
+
+fn select_releases(
+    releases: &[Value], id: &str, detail: Option<&PluginDetail>,
+    channels: crate::server::config::UpdateChannels, installed: bool,
+) -> Result<Selection, UpdateError> {
+    let mut selected = Selection::default();
+    let mut error = None;
+    for release in releases {
+        if release.is_null() || release["draft"] == true { continue; }
+        let Some(mut assets) = pick_release_assets(release, id, detail) else {
+            error = Some(UpdateError::new("官网插件版本或附件格式无效"));
+            continue;
+        };
+        if !channels.accepts(assets.prerelease) { continue; }
+        if let Err(reason) = validate_release_urls(release, &assets, id) {
+            error = Some(reason);
+            continue;
+        }
+        let wasm = super::wasm::manifest::TARGET;
+        if installed && !assets.platforms.iter().any(|(target, _, _)| target == wasm || *target == super::host_target()) {
+            continue;
+        }
+        if id.starts_with("agent2api-wasm-") {
+            if !matches!(assets.platforms.as_slice(), [(target, url, size)]
+                if target == wasm && *size <= MAX_PACK_BYTES as u64 && assets.digests.contains_key(url))
+            {
+                error = Some(UpdateError::new("官网 Wasm 插件缺少唯一的跨平台包或有效的 SHA-256"));
+                continue;
+            }
+            if !compatible_provider(release) {
+                if selected.incompatible.as_ref().is_none_or(|v| compare_versions(&assets.version, v) == Some(1)) {
+                    selected.incompatible = Some(assets.version);
+                }
+                continue;
+            }
+        }
+        assets.require_signed = true;
+        selected.consider(assets);
+    }
+    if selected.best.is_none() && selected.incompatible.is_none() {
+        if let Some(error) = error { return Err(error); }
+    }
+    Ok(selected)
+}
+
+/// CDN 一般每个通道只列最新版。仅当新版不兼容时，才向同一官方源查询历史版本。
+pub(super) async fn catalog_release(
+    entry: &Value, id: &str, detail: Option<&PluginDetail>,
+    channels: crate::server::config::UpdateChannels, installed: bool,
+) -> Result<Option<ReleaseAssets>, UpdateError> {
+    let releases = entry["releases"].as_array().map(Vec::as_slice)
+        .unwrap_or_else(|| std::slice::from_ref(&entry["release"]));
+    let mut selected = select_releases(releases, id, detail, channels, installed)?;
+    if selected.needs_history() {
+        let history = query_releases(id, "?per_page=100", true).await.and_then(|response| {
+            let Some(response) = response else { return Ok(None) };
+            let items = response.value.as_array().ok_or_else(|| UpdateError::new("官网插件历史版本格式无效"))?;
+            select_releases(items, id, detail, channels, installed).map(|selection| selection.best)
+        });
+        match history {
+            Ok(Some(candidate)) => selected.consider(candidate),
+            Err(error) if selected.best.is_none() => return Err(error),
+            _ => {}
+        }
+    }
+    Ok(selected.finish())
+}
+
 pub async fn release_for(
     repo: &str,
     id: &str,
@@ -327,100 +443,22 @@ pub(super) async fn release_for_channels(
     }
     if let Ok(feed) = website::fetch_json(website::CDN_PLUGIN_CATALOG_URL, QUERY_TIMEOUT_MS).await {
         if feed.status.is_success() && feed.value["schema"] == 1 {
-            if let Some(entries) = feed.value["plugins"].as_array() {
-                let mut best: Option<ReleaseAssets> = None;
-                let mut matched_plugin = false;
-                for entry in entries.iter().filter(|item| item["id"].as_str() == Some(id)) {
-                    matched_plugin = true;
-                    let items: Vec<&Value> = entry["releases"]
-                        .as_array()
-                        .map(|list| list.iter().collect())
-                        .unwrap_or_else(|| vec![&entry["release"]]);
-                    for release in items {
-                        if release.is_null() || release.get("draft").and_then(Value::as_bool) == Some(true) {
-                            continue;
-                        }
-                        let Some(mut assets) = pick_release_assets(release, id, detail) else { continue; };
-                        validate_release_urls(release, &assets, id)?;
-                        assets.require_signed = true;
-                        if !channels.accepts(assets.prerelease) { continue; }
-                        if current.is_some()
-                            && !assets
-                                .platforms
-                                .iter()
-                                .any(|(target, _, _)| *target == super::host_target() || target == super::wasm::manifest::TARGET)
-                        {
-                            continue;
-                        }
-                        if best
-                            .as_ref()
-                            .map(|item| compare_versions(&assets.version, &item.version) == Some(1))
-                            .unwrap_or(true)
-                        {
-                            best = Some(assets);
-                        }
-                    }
-                }
-                if matched_plugin {
-                    return Ok(best);
-                }
+            if let Some(entry) = feed.value["plugins"].as_array()
+                .and_then(|items| items.iter().find(|item| item["id"].as_str() == Some(id)))
+            {
+                return catalog_release(entry, id, detail, channels, current.is_some()).await;
             }
         }
     }
-    let custom_tag = detail
-        .map(|detail| detail.tag_template != "v{version}")
-        .unwrap_or(false);
-    let listed = channels.beta || custom_tag;
-    let response = match query_releases(
-        id,
-        if listed { "?per_page=100" } else { "/latest" },
-        listed,
-    )
-    .await?
-    {
-        Some(response) => response,
-        None => return Ok(None),
+    let listed = channels.beta || id.starts_with("agent2api-wasm-")
+        || detail.is_some_and(|detail| detail.tag_template != "v{version}");
+    let suffix = if listed { "?per_page=100" } else { "/latest" };
+    let Some(response) = query_releases(id, suffix, listed).await? else {
+        return Ok(None);
     };
-    let document = response.value;
-    let list: Vec<&Value> = if listed {
-        document
-            .as_array()
-            .ok_or_else(|| UpdateError::new("插件 Release 列表格式错误"))?
-            .iter()
-            .collect()
-    } else {
-        vec![&document]
-    };
-    let mut best: Option<ReleaseAssets> = None;
-    for release in list {
-        if release.get("draft").and_then(Value::as_bool) == Some(true) {
-            continue;
-        }
-        let Some(mut assets) = pick_release_assets(release, id, detail) else {
-            continue;
-        };
-        validate_release_urls(release, &assets, id)?;
-        assets.require_signed = true;
-        if !channels.accepts(assets.prerelease) {
-            continue;
-        }
-        if current.is_some()
-            && !assets
-                .platforms
-                .iter()
-                .any(|(target, _, _)| *target == super::host_target() || target == super::wasm::manifest::TARGET)
-        {
-            continue;
-        }
-        if best
-            .as_ref()
-            .map(|item| compare_versions(&assets.version, &item.version) == Some(1))
-            .unwrap_or(true)
-        {
-            best = Some(assets);
-        }
-    }
-    Ok(best)
+    let releases = response.value.as_array().map(Vec::as_slice)
+        .unwrap_or_else(|| std::slice::from_ref(&response.value));
+    Ok(select_releases(releases, id, detail, channels, current.is_some())?.finish())
 }
 
 async fn query_releases(
@@ -466,6 +504,44 @@ pub async fn release_assets_in(repo: &str, id: &str) -> Result<Option<ReleaseAss
     release_for(repo, id, None, None).await
 }
 
+#[derive(Debug)]
+pub(super) enum TransferError {
+    Interrupted(String),
+    Rejected(String),
+}
+
+impl From<String> for TransferError {
+    fn from(message: String) -> Self {
+        Self::Rejected(message)
+    }
+}
+
+impl From<&str> for TransferError {
+    fn from(message: &str) -> Self {
+        Self::Rejected(message.to_owned())
+    }
+}
+
+impl TransferError {
+    pub(super) fn message(self) -> String {
+        match self {
+            Self::Interrupted(message) | Self::Rejected(message) => message,
+        }
+    }
+
+    // 只重试可重复的 GET 传输。包身份、内容范围、大小和完整性检查失败时不得重试。
+    pub(super) async fn retry(self, retries: &mut usize) -> Result<(), String> {
+        if let Self::Interrupted(_) = &self {
+            if let Some(&delay_ms) = [500, 1500].get(*retries) {
+                *retries += 1;
+                tokio::time::sleep(std::time::Duration::from_millis(delay_ms)).await;
+                return Ok(());
+            }
+        }
+        Err(self.message())
+    }
+}
+
 /// progress 的 total 是已知包大小（未知时为 0），不是硬上限；
 /// 元数据、响应声明与逐块累计均受 MAX_PACK_BYTES 限制。
 pub async fn download(
@@ -488,11 +564,20 @@ pub async fn download(
         name.split_once(version_marker.as_str())
             .map(|(id, _)| id.to_string())
     });
-    let response = website::request(&asset.url, &headers, None).await.map_err(|error| error.message)?;
-    if response.status().as_u16() != 200 {
-        return Err(format!("下载插件包失败：官网返回 HTTP {}", response.status().as_u16()));
-    }
-    let buffer = read_download(response, asset, &mut progress).await?;
+    let mut retries = 0;
+    let buffer = loop {
+        let result = match website::request(&asset.url, &headers, None).await {
+            Ok(response) if response.status() == reqwest::StatusCode::OK => {
+                read_download(response, asset, &mut progress).await
+            }
+            Ok(response) => return Err(format!("下载插件包失败：官网返回 HTTP {}", response.status().as_u16())),
+            Err(error) => Err(TransferError::Interrupted(error.message)),
+        };
+        match result {
+            Ok(bytes) => break bytes,
+            Err(error) => error.retry(&mut retries).await?,
+        }
+    };
     if let Some(expected) = asset.sha256.as_ref() {
         if super::install::sha256_hex(&buffer) != *expected {
             return Err("官网下载的插件包 SHA-256 不一致，已拒绝使用".to_string());
@@ -524,11 +609,11 @@ async fn read_download(
     response: reqwest::Response,
     asset: &PackAsset,
     progress: &mut impl FnMut(u64, u64),
-) -> Result<Vec<u8>, String> {
+) -> Result<Vec<u8>, TransferError> {
     let declared = response.content_length().unwrap_or(0);
     let total = if asset.size > 0 { asset.size } else { declared };
     if total > MAX_PACK_BYTES as u64 || declared > MAX_PACK_BYTES as u64 {
-        return Err(format!("插件包超过 {} MiB 上限", MAX_PACK_BYTES / (1024 * 1024)));
+        return Err(format!("插件包超过 {} MiB 上限", MAX_PACK_BYTES / (1024 * 1024)).into());
     }
     use futures::StreamExt;
     let mut stream = response.bytes_stream();
@@ -537,21 +622,21 @@ async fn read_download(
     loop {
         let chunk = tokio::time::timeout(std::time::Duration::from_secs(30), stream.next())
             .await
-            .map_err(|_| "插件下载长时间没有数据".to_string())?;
+            .map_err(|_| TransferError::Interrupted("插件下载长时间没有数据".into()))?;
         let Some(chunk) = chunk else { break };
-        let chunk = chunk.map_err(|error| format!("下载中断：{error}"))?;
+        let chunk = chunk.map_err(|error| TransferError::Interrupted(format!("下载中断：{error}")))?;
         if buffer.len().saturating_add(chunk.len()) > MAX_PACK_BYTES {
-            return Err(format!("插件包超过 {} MiB 上限", MAX_PACK_BYTES / (1024 * 1024)));
+            return Err(format!("插件包超过 {} MiB 上限", MAX_PACK_BYTES / (1024 * 1024)).into());
         }
         buffer.extend_from_slice(&chunk);
         progress(buffer.len() as u64, total);
     }
     let received = buffer.len() as u64;
-    if received == 0
-        || (declared > 0 && received != declared)
-        || (asset.size > 0 && received != asset.size)
-    {
-        return Err("下载到的插件包不完整，已拒绝使用".to_string());
+    if received == 0 || received < declared || received < asset.size {
+        return Err(TransferError::Interrupted("下载到的插件包不完整，已拒绝使用".into()));
+    }
+    if (declared > 0 && received != declared) || (asset.size > 0 && received != asset.size) {
+        return Err("插件包长度不一致，已拒绝使用".into());
     }
     Ok(buffer)
 }
@@ -563,7 +648,7 @@ pub fn check_result(
     error: Option<&str>,
 ) -> Value {
     let asset = release.and_then(|release| release.asset(id, &super::host_target()));
-    let available = asset
+    let available = error.is_none() && asset
         .as_ref()
         .is_some_and(|asset| compare_versions(&asset.version, current) == Some(1));
     json!({
@@ -590,6 +675,95 @@ fn pick_asset(release: &Value, id: &str, target: &str) -> Option<PackAsset> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn transfer_retries_interruptions_but_does_not_retry_rejections() {
+        let id = "agent2api-wasm-demo";
+        let mut asset = pick_asset(&provider_release("0.4.0", &[]), id, super::super::wasm::manifest::TARGET).unwrap();
+        asset.size = 3;
+        let response = |body: &[u8]| reqwest::Response::from(
+            axum::http::Response::builder().status(200).body(body.to_vec()).unwrap()
+        );
+        let mut retries = 0;
+        let mut progress = |_, _| {};
+        let truncated = read_download(response(b"ab"), &asset, &mut progress).await.unwrap_err();
+        truncated.retry(&mut retries).await.unwrap();
+        assert_eq!(retries, 1);
+        assert_eq!(read_download(response(b"abc"), &asset, &mut progress).await.unwrap(), b"abc");
+        let rejected = read_download(response(b"abcd"), &asset, &mut progress).await.unwrap_err();
+        assert!(rejected.retry(&mut retries).await.is_err());
+        assert_eq!(retries, 1);
+        retries = 2;
+        assert!(TransferError::Interrupted("interrupted".into()).retry(&mut retries).await.is_err());
+    }
+
+    fn provider_release(version: &str, requires: &[&str]) -> Value {
+        let id = "agent2api-wasm-demo";
+        let tag = format!("wasm-demo-v{version}");
+        let name = asset_name(id, version, super::super::wasm::manifest::TARGET);
+        json!({
+            "tag_name": tag, "abi": 1, "requires": requires, "body": "original release notes",
+            "assets": [{
+                "name": name, "size": 42, "digest": format!("sha256:{}", "a".repeat(64)),
+                "browser_download_url": format!("{}/downloads/plugins/{id}/{tag}/{name}", website::MAGPIE_ORIGIN)
+            }]
+        })
+    }
+
+    #[test]
+    fn selects_highest_supported_signed_release_by_abi_and_capabilities() {
+        let id = "agent2api-wasm-demo";
+        let mut newer_abi = provider_release("0.4.0", &[]);
+        newer_abi["abi"] = json!(2);
+        let mut draft = provider_release("0.6.0", &[]);
+        draft["draft"] = json!(true);
+        let mut releases = vec![
+            provider_release("0.5.0", &["login.webview-capture.v1"]),
+            provider_release("0.3.0", &["http.v1"]), provider_release("0.2.0", &[]),
+            newer_abi, draft, provider_release("0.6.0-beta.1", &["clock.v1"]),
+        ];
+        let choose = |values: &[Value]| select_releases(values, id, None, Default::default(), false)
+            .unwrap().finish().unwrap();
+        let release = choose(&releases);
+        let asset = release.asset(id, &super::super::host_target()).unwrap();
+        assert_eq!(asset.version, "0.3.0");
+        assert!(asset.require_signed && asset.sha256 == Some("a".repeat(64)));
+        assert!(website::plugin_url(&asset.url, id, "wasm-demo-v0.3.0", &asset.name));
+        assert!(release.notes.contains("兼容版") && release.notes.contains("original release notes"));
+        assert_eq!(check_result(id, "0.4.0", Some(&release), None)["available"], false);
+        assert_eq!(check_result(id, "0.2.0", Some(&release), None)["available"], true);
+        assert_eq!(check_result(id, "0.2.0", Some(&release), Some("stale"))["available"], false);
+        let beta = crate::server::config::UpdateChannels { stable: false, beta: true };
+        let preview = select_releases(&releases, id, None, beta, true).unwrap().finish().unwrap();
+        assert_eq!(preview.version, "0.6.0-beta.1");
+        releases.push(provider_release("0.7.0", &["clock.v1"]));
+        let newer = choose(&releases);
+        assert_eq!(newer.version, "0.7.0");
+        assert_eq!(newer.notes, "original release notes");
+    }
+
+    #[test]
+    fn unusable_provider_metadata_never_yields_an_installable_asset() {
+        let id = "agent2api-wasm-demo";
+        let pick = |value: Value| select_releases(&[value], id, None, Default::default(), false);
+        for requires in [json!(["future.v1"]), json!([12]), json!("http.v1"), Value::Null] {
+            let mut value = provider_release("0.9.0", &[]);
+            value["requires"] = requires;
+            assert!(pick(value).unwrap().finish().is_none());
+        }
+        for key in ["digest", "browser_download_url"] {
+            let mut value = provider_release("0.9.0", &[]);
+            value["assets"][0][key] = json!("invalid");
+            assert!(pick(value).is_err());
+        }
+        let mut oversized = provider_release("0.9.0", &[]);
+        oversized["assets"][0]["size"] = json!(MAX_PACK_BYTES + 1);
+        assert!(pick(oversized).is_err());
+        let mut duplicate = provider_release("0.9.0", &[]);
+        let assets = duplicate["assets"].as_array_mut().unwrap();
+        assets.push(assets[0].clone());
+        assert!(pick(duplicate).is_err());
+    }
 
     /// 资产名必须与打包脚本的产出名逐字一致（两处任一处改了命名，
     /// 更新就会变成「找不到对应平台的包」）。

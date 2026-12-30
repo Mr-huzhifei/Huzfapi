@@ -1,6 +1,8 @@
 # Provider Plugin Reference (Standalone WASM — Agent & Web)
 
-**Migration for the renamed Huzfapi 1.0.0 build.** Older plugins need review. Rebuild provider WASM with the `huzfapi` host import module. Use the `huzfapi-pack-v1` signing prefix for providers and `huzfapi-collector-v1` for collectors. Use the `@huzfapi-task-plugin` header for tasks. Update IDs and references in every manifest, then repackage. Use a locally adapted SDK. Upstream links are source references. Automatic indexing and online distribution require a separately configured site and CDN.
+**Provider compatibility (Plugin Builder 1.0.15).** A host with this update binds `agent2api-wasm-*` to `agent2api` imports and `agent2api-pack-v1` signatures. Other providers keep `huzfapi` and `huzfapi-pack-v1`. Existing packages need no changes if their capabilities are supported. Do not rename or edit signed packages. Only `call` and `read` may be imported. Official downloads still require a valid trusted signature.
+
+Custom loopback IDs may share prefixes with built-ins, but may not duplicate another profile or use a reserved built-in ID. Each profile allows 1–16 unique ports and 1–48 exact public HTTPS origins. Earlier hosts may reject shared prefixes or more than 8 ports or 4 origins; update the host before installing such plugins.
 
 ## 1. Architecture & Constraints
 

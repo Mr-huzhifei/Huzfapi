@@ -52,3 +52,17 @@ pub(super) async fn download(name: &str, selector: &str) -> Result<Package, Stri
     let source = PackageSource::Magpie { file: file.into(), integrity: integrity.into() };
     super::packages::store_archive(archive, Some((name.into(), version.into())), Some(source)).await
 }
+
+#[cfg(test)]
+#[tokio::test]
+#[ignore = "checks the live Magpie index and archive without executing community code"]
+async fn workbuddy_archive_is_verified_and_unpacked() {
+    let home = crate::server::config::config_dir();
+    assert!(home.is_absolute() && home.file_name().unwrap().to_string_lossy().starts_with("isolated-"));
+    assert_eq!(std::env::var_os("HUZFAPI_PROXY_HOME").as_deref(), Some(home.as_os_str()));
+    let name = "@magpie-community/opencode-workbuddy-auth";
+    let package = download(name, "latest").await.unwrap();
+    assert_eq!(package.name, name);
+    assert!(super::root().join("packages").join(&package.directory).join("package.json").is_file());
+    println!("verified {name} {}", package.version);
+}

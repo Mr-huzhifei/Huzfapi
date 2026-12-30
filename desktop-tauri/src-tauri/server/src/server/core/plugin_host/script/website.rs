@@ -8,6 +8,21 @@ pub(super) const DISTRIBUTION: &str = official::MAGPIE_DISTRIBUTION_URL;
 pub(super) const LEGACY_DISTRIBUTION: &str = official::MAGPIE_LEGACY_DISTRIBUTION_URL;
 const BASE: &str = official::MAGPIE_PLUGIN_BASE;
 
+pub(super) fn bun_url(version: &str, target: &str) -> String {
+    format!("{}/downloads/runtimes/bun/{version}/{target}.zip", official::MAGPIE_ORIGIN)
+}
+
+pub(super) async fn bun_range(url: &str, start: usize, end: usize) -> Result<reqwest::Response, String> {
+    if !official::bun_download_url(url) {
+        return Err("托管 Bun 运行时下载地址无效".into());
+    }
+    let headers = [
+        ("User-Agent".into(), "Huzfapi-CommunityPlugins/1".into()),
+        ("Range".into(), format!("bytes={start}-{end}")),
+    ];
+    official::request(url, &headers, None).await.map_err(|error| error.message)
+}
+
 pub(super) fn url(kind: &str, parameters: &[(&str, &str)]) -> Result<String, String> {
     let mut url = url::Url::parse(&format!("{BASE}/{kind}")).map_err(|_| "官网插件地址无效")?;
     url.query_pairs_mut().extend_pairs(parameters.iter().copied());
@@ -161,6 +176,17 @@ pub(super) async fn bytes_with_fallback(primary: &str, fallback: &str, limit: us
 mod tests {
     use super::*;
     use std::io::Write;
+
+    #[test]
+    fn managed_bun_uses_the_runtime_source_not_the_app_update_site() {
+        let url = bun_url(super::super::bun::VERSION, "bun-linux-x64-baseline");
+        assert!(official::bun_download_url(&url));
+        assert!(convert(&url).is_err());
+        assert!(official::trusted_url(&url));
+        assert!(!official::magpie_download_url(&url));
+        assert!(!official::bun_download_url(&url.replace("agent2api.dev", "example.org")));
+        assert!(!official::bun_download_url(&format!("{url}?mirror=other")));
+    }
 
     fn gzip(data: &[u8]) -> Vec<u8> {
         let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());

@@ -182,13 +182,24 @@ fn approved(provider: &str, method: u64, id: &str) -> Option<Profile> {
     }
 }
 
+const LEGACY_BUILTIN_PROFILE_IDS: &[&str] = &[
+    "autoclaw-intl.zai.v1",
+    "autoclaw-intl.google.v1",
+    CATPAW_PROFILE,
+    KIRO_PORTAL_PROFILE,
+    KIRO_AWS_PROFILE,
+    TRAE_PROFILE,
+];
+const MAX_CUSTOM_PORTS: usize = 16;
+const MAX_AUTHORIZATION_ORIGINS: usize = 48;
+
 fn valid_custom_id(id: &str) -> bool {
     let bytes = id.as_bytes();
     !bytes.is_empty()
         && bytes.len() <= 64
         && bytes[0].is_ascii_lowercase()
         && bytes.iter().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || matches!(*byte, b'.' | b'_' | b'-'))
-        && !["autoclaw-intl.", "catpaw.", "kiro.", "trae."].iter().any(|prefix| id.starts_with(prefix))
+        && !LEGACY_BUILTIN_PROFILE_IDS.contains(&id)
 }
 
 fn valid_custom_path(path: &str) -> bool {
@@ -253,8 +264,8 @@ impl Declaration {
             if !matches!(custom.host.as_str(), "127.0.0.1" | "localhost") || !valid_custom_path(&custom.path) {
                 return Err("自定义本地回调仅允许 127.0.0.1 或 localhost 及规范路径".into());
             }
-            if custom.ports.is_empty() || custom.ports.len() > 8 {
-                return Err("自定义本地回调端口列表数量无效（1–8 个）".into());
+            if custom.ports.is_empty() || custom.ports.len() > MAX_CUSTOM_PORTS {
+                return Err(format!("自定义本地回调端口列表数量无效（1–{MAX_CUSTOM_PORTS} 个）"));
             }
             let mut seen_ports = std::collections::HashSet::new();
             for port in &custom.ports {
@@ -262,8 +273,8 @@ impl Declaration {
                     return Err("自定义本地回调端口仅允许 0（随机高位端口）或 1024–65535 且不可重复".into());
                 }
             }
-            if custom.authorization_origins.is_empty() || custom.authorization_origins.len() > 4 {
-                return Err("自定义本地回调必须声明 1–4 个精确 HTTPS 授权来源".into());
+            if custom.authorization_origins.is_empty() || custom.authorization_origins.len() > MAX_AUTHORIZATION_ORIGINS {
+                return Err(format!("自定义本地回调必须声明 1–{MAX_AUTHORIZATION_ORIGINS} 个精确 HTTPS 授权来源"));
             }
             for origin in &custom.authorization_origins {
                 if !valid_public_https_origin(origin) {
@@ -370,6 +381,37 @@ impl Declaration {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn custom_profiles_share_prefixes_but_not_builtin_ids_or_privileges() {
+        let mut declaration: Declaration = serde_json::from_value(json!({
+            "methods": [0], "custom_loopback_profiles": [{
+                "id": "trae.pkce.v2", "method": 0, "host": "127.0.0.1", "path": "/cb",
+                "ports": [0], "authorization_origins": ["https://auth.example.com"]
+            }]
+        })).unwrap();
+        declaration.validate("trae").unwrap();
+        let profile = declaration.profile("trae", 0, "trae.pkce.v2").unwrap();
+        assert!(profile.callback == CallbackKind::GenericOAuthCode);
+        assert!(declaration.profile("trae", 0, TRAE_PROFILE).is_none());
+        for reserved in LEGACY_BUILTIN_PROFILE_IDS {
+            declaration.custom_loopback_profiles[0].id = reserved.to_string();
+            assert!(declaration.validate("trae").is_err());
+        }
+        let custom = &mut declaration.custom_loopback_profiles[0];
+        custom.id = "kiro.custom.v1".into();
+        custom.ports = (1024..1040).collect();
+        custom.authorization_origins = (0..48).map(|index| format!("https://auth{index}.example.com")).collect();
+        declaration.validate("kiro").unwrap();
+        declaration.custom_loopback_profiles[0].ports.push(1040);
+        assert!(declaration.validate("kiro").is_err());
+        declaration.custom_loopback_profiles[0].ports.pop();
+        declaration.custom_loopback_profiles[0].authorization_origins.push("https://extra.example.com".into());
+        assert!(declaration.validate("kiro").is_err());
+        declaration.custom_loopback_profiles[0].authorization_origins.pop();
+        declaration.custom_loopback_profiles.push(declaration.custom_loopback_profiles[0].clone());
+        assert!(declaration.validate("kiro").is_err());
+    }
 
     #[test]
     fn custom_loopback_profile_supports_flexible_callback_options_and_enforces_guardrails() {
