@@ -74,6 +74,7 @@ fn concurrency_default() -> usize { 8 }
 #[derive(Clone, Debug)]
 pub struct Options {
     pub provider: String,
+    pub(super) import_module: &'static str,
     pub manifest: Manifest,
     /// 插件在 wasm.json 中静态声明的预编译关键词替换规则集（仅对该插件生效）。
     pub sanitize_ruleset: Option<std::sync::Arc<crate::server::core::sanitize::RuleSet>>,
@@ -108,7 +109,7 @@ pub(crate) fn read_bytes(dir: &Path, manifest: &proto::PackManifest, text: &[u8]
         return Err("Wasm 插件只能使用主程序的声明式界面，不能携带可执行网页".into());
     }
     let mut spec: Manifest = super::managed_task::declaration::parse_object(text, 32 * 1024)
-        .map_err(|_| "Wasm 权限清单格式无效")?;
+        .map_err(|_| manifest_error(text))?;
     if spec.abi != ABI { return Err(format!("插件需要 Wasm 接口 {}，当前支持 {}", spec.abi, ABI)); }
     if spec.requires.len() > CAPABILITIES.len() { return Err("Wasm 能力声明过多".into()); }
     for capability in &spec.requires {
@@ -285,10 +286,25 @@ pub(crate) fn read_bytes(dir: &Path, manifest: &proto::PackManifest, text: &[u8]
     checked_entry(dir, entry)?;
     Ok(Options {
         provider: manifest.providers[0].id.0.clone(),
+        import_module: manifest.wasm_import_module(),
         manifest: spec,
         sanitize_ruleset,
         source_digest: Sha256::digest(text).into(),
     })
+}
+
+fn manifest_error(text: &[u8]) -> String {
+    if let Ok(value) = super::managed_task::declaration::parse_object::<serde_json::Value>(text, 32 * 1024) {
+        if let Some(requires) = value["requires"].as_array() {
+            for capability in requires.iter().filter_map(serde_json::Value::as_str) {
+                if !CAPABILITIES.contains(&capability) && !capability.is_empty() && capability.len() <= 80
+                    && capability.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-' | b'_')) {
+                    return format!("当前主程序不支持插件要求的能力 {capability}，请使用兼容版本或升级主程序");
+                }
+            }
+        }
+    }
+    "Wasm 权限清单格式无效".into()
 }
 
 pub fn checked_entry(dir: &Path, entry: &str) -> Result<PathBuf, String> {
@@ -303,6 +319,7 @@ impl Options {
     pub(super) fn for_test(provider: &str, manifest: Manifest) -> Self {
         Self {
             provider: provider.to_string(),
+            import_module: "huzfapi",
             manifest,
             sanitize_ruleset: None,
             source_digest: [0u8; 32],

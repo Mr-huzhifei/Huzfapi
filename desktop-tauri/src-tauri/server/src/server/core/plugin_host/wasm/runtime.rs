@@ -167,13 +167,14 @@ impl Runtime {
     pub async fn load(path: std::path::PathBuf, shared: Arc<Shared>) -> Result<Arc<Self>, String> {
         let (module, module_digest) = super::compilation::load(path, &shared.cancel).await?;
         let engine = module.engine();
+        let namespace = shared.options.import_module;
         for import in module.imports() {
-            if import.module() != "huzfapi" || !matches!(import.name(), "call" | "read") {
+            if import.module() != namespace || !matches!(import.name(), "call" | "read") {
                 return Err("Wasm 模块导入了未授权的系统接口".into());
             }
         }
         let mut linker: Linker<State> = Linker::new(engine);
-        linker.func_wrap_async("huzfapi", "call", |mut caller: Caller<'_, State>, (ptr, len): (i32, i32)| {
+        linker.func_wrap_async(namespace, "call", |mut caller: Caller<'_, State>, (ptr, len): (i32, i32)| {
             let received = tokio::time::Instant::now();
             Box::new(async move {
                 let allocation = crate::server::core::runtime_capacity::Allocation::new(
@@ -211,7 +212,7 @@ impl Runtime {
                 Ok(length)
             })
         }).map_err(|error| error.to_string())?;
-        linker.func_wrap("huzfapi", "read", |mut caller: Caller<'_, State>, pointer: i32, capacity: i32| -> wasmtime::Result<i32> {
+        linker.func_wrap(namespace, "read", |mut caller: Caller<'_, State>, pointer: i32, capacity: i32| -> wasmtime::Result<i32> {
             let length = caller.data().reply.len();
             if pointer < 0 || capacity < 0 || (capacity as usize) < length {
                 return Err(wasmtime::Error::msg("Wasm 回应缓冲区不足"));

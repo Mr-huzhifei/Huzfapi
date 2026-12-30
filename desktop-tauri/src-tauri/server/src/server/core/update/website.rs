@@ -103,6 +103,7 @@ fn magpie_url_parts(url: &url::Url) -> bool {
     (origin == MAGPIE_ORIGIN
         && (url.path().starts_with("/api/plugins/")
             || url.path().starts_with("/downloads/plugins/")
+            || bun_path(url)
             || url.path().starts_with("/plugin-assets/")))
         || (origin == MAGPIE_CDN_ORIGIN
             && (url.path().starts_with("/agent2api/feeds/community/")
@@ -130,6 +131,17 @@ pub fn magpie_download_url(value: &str) -> bool {
                 || (url.origin().ascii_serialization() == MAGPIE_CDN_ORIGIN
                     && url.path().starts_with("/agent2api/plugins/")))
     })
+}
+
+fn bun_path(url: &url::Url) -> bool {
+    let Some((version, asset)) = url.path().strip_prefix("/downloads/runtimes/bun/").and_then(|path| path.split_once('/')) else { return false; };
+    url.query().is_none() && !version.is_empty() && version.bytes().all(|byte| byte.is_ascii_digit() || byte == b'.')
+        && asset.starts_with("bun-") && asset.ends_with(".zip")
+        && asset.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.'))
+}
+
+pub fn bun_download_url(value: &str) -> bool {
+    magpie_url(value) && url::Url::parse(value).is_ok_and(|url| url.origin().ascii_serialization() == MAGPIE_ORIGIN && bun_path(&url))
 }
 
 pub fn trusted_url(value: &str) -> bool {
@@ -346,8 +358,9 @@ pub async fn request(
         return Err(UpdateError::new("Huzfapi 尚未配置独立站或 CDN，请使用本地资源或自定义插件源"));
     }
     if !trusted_url(value) { return Err(UpdateError::new("更新只允许访问 Huzfapi 官网或 GitHub Releases")); }
-    let download = download_url(value);
+    let download = download_url(value) || bun_download_url(value);
     let valid: fn(&str) -> bool = if api_url(value) { api_url }
+        else if bun_download_url(value) { bun_download_url }
         else if magpie_download_url(value) { magpie_download_url }
         else if plugin_download_url(value) { plugin_download_url }
         else if download_url(value) { download_url }
@@ -502,6 +515,11 @@ mod tests {
         assert!(magpie_download_url(
             "https://agent2api.dev/downloads/plugins/demo/v1/demo-wasm32-unknown-unknown.zip"
         ));
+        assert!(bun_download_url(
+            "https://agent2api.dev/downloads/runtimes/bun/1.4.2/bun-linux-x64-baseline.zip"
+        ));
+        assert!(!bun_download_url("https://agent2api.dev/downloads/plugins/demo/bun-linux.zip"));
+        assert!(!bun_download_url("https://agent2api.dev/downloads/runtimes/bun/1.4.2/sub/bun-linux.zip"));
         assert!(magpie_download_url(
             "https://agent2api.dev/api/plugins/community-plugins/download?repo=owner%2Frepo&tag=v1&asset=demo.zip"
         ));

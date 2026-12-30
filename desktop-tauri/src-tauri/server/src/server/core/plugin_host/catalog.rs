@@ -4,8 +4,8 @@ use std::collections::HashMap;
 use std::sync::OnceLock;
 use std::time::Duration;
 
-use serde_json::{json, Value};
 use futures::{stream, StreamExt};
+use serde_json::{json, Value};
 use tokio::sync::Notify;
 
 use super::{settings, update};
@@ -20,7 +20,12 @@ pub fn key() -> String {
 }
 
 fn key_for(channels: crate::server::config::UpdateChannels) -> String {
-    format!("pluginCatalog:{}:{}", update::INDEX_SOURCE, channels.key())
+    catalog_key(channels.key())
+}
+
+fn catalog_key(channel: &str) -> String {
+    // 老缓存没有按 Wasm 能力筛选，主程序版本号不变时也必须重新选择可安装包。
+    format!("pluginCatalog:{}:wasm-v2:{channel}", update::INDEX_SOURCE)
 }
 
 fn signal() -> &'static Notify {
@@ -34,8 +39,7 @@ pub fn wake() {
 
 pub fn clear_cooldown() {
     for channel in ["stable", "beta", "both"] {
-        let _ =
-            task_state::clear_cooldown(&format!("pluginCatalog:{}:{channel}", update::INDEX_SOURCE));
+        let _ = task_state::clear_cooldown(&catalog_key(channel));
     }
     wake();
 }
@@ -51,10 +55,7 @@ pub fn schedule_now() {
 
 pub fn reschedule(interval_ms: i64) {
     for channel in ["stable", "beta", "both"] {
-        let _ = task_state::reschedule(
-            &format!("pluginCatalog:{}:{channel}", update::INDEX_SOURCE),
-            interval_ms,
-        );
+        let _ = task_state::reschedule(&catalog_key(channel), interval_ms);
     }
     wake();
 }
@@ -281,18 +282,26 @@ async fn fetch_catalog(channels: crate::server::config::UpdateChannels) -> Resul
     while let Some((id, icon)) = fetched.next().await { icons.insert(id, json!(icon)); }
     let current = super::host_target();
     let mut plugins = Vec::new();
-    for entry in entries {
-        let Some(id) = entry["id"].as_str().filter(|id| !id.is_empty() && id.len() <= 64
-            && id.bytes().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')) else { continue; };
+    // 历史版本只在当前版本缺少宿主能力时查询，限制并发，避免串行阻塞整个目录。
+    let jobs: Vec<_> = entries.iter().filter_map(|entry| {
+        let id = entry["id"].as_str().filter(|id| !id.is_empty() && id.len() <= 64
+            && id.bytes().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-'))?;
+        Some(async move {
+            let detail = update::PluginDetail {
+                protocol: entry["detail"]["protocol"].as_u64().unwrap_or(0) as u32,
+                repo: entry["detail"]["release"]["repo"].as_str().unwrap_or("").to_string(),
+                tag_template: entry["detail"]["release"]["tag"].as_str().unwrap_or("v{version}").to_string(),
+                asset_template: entry["detail"]["release"]["asset"].as_str().unwrap_or("{id}-{version}-{target}.zip").to_string(),
+                homepage: entry["detail"]["homepage"].as_str().unwrap_or("").to_string(),
+                require_signed: true,
+            };
+            let selected = update::catalog_release(entry, id, Some(&detail), channels, false).await;
+            (entry, id, detail, selected)
+        })
+    }).collect();
+    let mut selections = stream::iter(jobs).buffer_unordered(4);
+    while let Some((entry, id, detail, selected)) = selections.next().await {
         let text = |key: &str| entry[key].as_str().unwrap_or("");
-        let detail = update::PluginDetail {
-            protocol: entry["detail"]["protocol"].as_u64().unwrap_or(0) as u32,
-            repo: entry["detail"]["release"]["repo"].as_str().unwrap_or("").to_string(),
-            tag_template: entry["detail"]["release"]["tag"].as_str().unwrap_or("v{version}").to_string(),
-            asset_template: entry["detail"]["release"]["asset"].as_str().unwrap_or("{id}-{version}-{target}.zip").to_string(),
-            homepage: entry["detail"]["homepage"].as_str().unwrap_or("").to_string(),
-            require_signed: true,
-        };
         let repo = &detail.repo;
         let old = cached["plugins"]
             .as_array()
@@ -320,46 +329,6 @@ async fn fetch_catalog(channels: crate::server::config::UpdateChannels) -> Resul
             "version": Value::Null, "page": Value::Null, "notes": "", "prerelease": false,
             "platforms": [], "error": false, "reason": Value::Null,
         });
-        let selected = if let Some(items) = entry["releases"].as_array() {
-            let mut matched: Option<update::ReleaseAssets> = None;
-            let mut parse_error: Option<UpdateError> = None;
-            for release in items {
-                if release.is_null() { continue; }
-                let mut assets = match update::pick_release_assets(release, id, Some(&detail)) {
-                    Some(assets) => assets,
-                    None => {
-                        parse_error = Some(UpdateError::new("官网插件版本或附件格式无效"));
-                        continue;
-                    }
-                };
-                if !channels.accepts(assets.prerelease) { continue; }
-                if let Err(error) = update::validate_release_urls(release, &assets, id) {
-                    parse_error = Some(error);
-                    continue;
-                }
-                assets.require_signed = true;
-                if matched.as_ref().is_none_or(|best| {
-                    crate::server::core::update::compare_versions(&assets.version, &best.version) == Some(1)
-                }) {
-                    matched = Some(assets);
-                }
-            }
-            if matched.is_some() { Ok(matched) }
-            else if let Some(error) = parse_error { Err(error) }
-            else { Ok(None) }
-        } else {
-            let release = &entry["release"];
-            if release.is_null() { Ok(None) } else {
-                update::pick_release_assets(release, id, Some(&detail))
-                    .ok_or_else(|| UpdateError::new("官网插件版本或附件格式无效"))
-                    .and_then(|mut assets| {
-                        update::validate_release_urls(release, &assets, id)?;
-                        if !channels.accepts(assets.prerelease) { return Err(UpdateError::new("官网插件版本不属于当前通道")); }
-                        assets.require_signed = true;
-                        Ok(Some(assets))
-                    })
-            }
-        };
         match selected {
             Ok(Some(release)) => {
                 let compatibility_error = (detail.protocol != huzfapi_provider_protocol::PROTOCOL_VERSION)
@@ -400,7 +369,7 @@ async fn fetch_catalog(channels: crate::server::config::UpdateChannels) -> Resul
                 }
                 value["error"] = json!(true);
                 value["reason"] = json!(error.message);
-                }
+            }
         }
         retain_wasm_platforms(&mut value);
         value["checkedAt"] = json!(logging::now_ms());
@@ -409,6 +378,58 @@ async fn fetch_catalog(channels: crate::server::config::UpdateChannels) -> Resul
     plugins.sort_by(|left, right| left["order"].as_u64().unwrap_or(100).cmp(&right["order"].as_u64().unwrap_or(100))
         .then_with(|| left["id"].as_str().cmp(&right["id"].as_str())));
     Ok(json!({ "plugins": plugins }))
+}
+
+#[cfg(test)]
+#[tokio::test]
+#[ignore = "fetches the live catalog, downloads signed providers and installs them in an empty isolated home"]
+async fn official_provider_catalog_installs_in_isolation() {
+    let home = crate::server::config::config_dir();
+    assert!(home.is_absolute() && home.file_name().unwrap().to_string_lossy().starts_with("isolated-"));
+    assert_eq!(std::env::var_os("HUZFAPI_PROXY_HOME").as_deref(), Some(home.as_os_str()));
+    assert!(super::list_packs().is_empty());
+    let catalog = fetch_catalog(Default::default()).await.unwrap();
+    let mut count = 0;
+    for entry in catalog["plugins"].as_array().unwrap() {
+        let id = entry["id"].as_str().unwrap();
+        if !id.starts_with("agent2api-wasm-") { continue; }
+        assert_eq!(entry["error"], false, "{id}: {}", entry["reason"]);
+        let platform = &entry["platforms"][0];
+        let version = entry["version"].as_str().expect("no compatible stable version");
+        let asset = update::PackAsset {
+            version: version.into(),
+            name: update::asset_name(id, version, super::wasm::manifest::TARGET),
+            url: platform["url"].as_str().unwrap().into(),
+            size: platform["size"].as_u64().unwrap(),
+            page: String::new(),
+            require_signed: platform["requireSigned"] == true,
+            sha256: platform["sha256"].as_str().map(str::to_owned),
+        };
+        assert!(asset.require_signed && asset.sha256.is_some());
+        let bytes = update::download(&asset, |_, _| {}).await.unwrap_or_else(|error| panic!("{id}: {error}"));
+        let pack = super::install_zip(&bytes).unwrap();
+        assert!(pack.signed && pack.entry_present && pack.compatibility_error.is_none());
+        assert_eq!((pack.id.as_str(), pack.version.as_str()), (id, version));
+        count += 1;
+        let variant = if entry["notes"].as_str().is_some_and(|text| text.starts_with("兼容版 v")) {
+            "compatible"
+        } else { "current" };
+        println!("verified {id} {version} {variant}");
+    }
+    assert!(count > 0);
+    let mut packs = super::list_packs();
+    assert_eq!(packs.len(), count);
+    let updates = updates_with_packs(&packs, &catalog);
+    assert!(updates["updates"].as_array().unwrap().iter().all(|item| {
+        item["current"] == item["latest"] && item["available"] == false && item["error"] == false
+    }));
+    // 对每个已选包模拟旧版状态，不安装新包或启动插件。
+    for pack in &mut packs { pack.version = "0.0.0".into(); }
+    let updates = updates_with_packs(&packs, &catalog);
+    for item in updates["updates"].as_array().unwrap() {
+        assert_eq!(item["available"], true, "{}", item["id"]);
+        assert!(item["asset"]["sha256"].is_string());
+    }
 }
 
 pub fn updates() -> Value {
@@ -424,12 +445,12 @@ pub fn updates_with_packs(packs: &[super::PackSummary], catalog: &Value) -> Valu
             .and_then(|items| items.iter().find(|item| item["target"] == super::wasm::manifest::TARGET));
         let version = entry.and_then(|item| item["version"].as_str());
         let supported = pack.support_state == super::PackSupportState::Supported;
-        let available = supported && version.is_some_and(|version| {
-            crate::server::core::update::compare_versions(version, &pack.version) == Some(1)
-        }) && platform.is_some();
         let catalog_error = catalog["stale"] == true;
         let item_error = entry.and_then(|item| item["error"].as_bool()).unwrap_or(false);
         let error = item_error || catalog_error;
+        let available = !error && supported && version.is_some_and(|version| {
+            crate::server::core::update::compare_versions(version, &pack.version) == Some(1)
+        }) && platform.is_some();
         let failure = if catalog_error { catalog }
             else { entry.filter(|item| item["error"] == true).unwrap_or(catalog) };
         json!({

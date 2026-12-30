@@ -3,12 +3,12 @@ name: huzfapi-plugin-builder
 description: Guide for building, packaging, testing, and publishing Huzfapi third-party plugins across all three sandboxed plugin types: Provider Plugins (Agent & Web standalone WASM), Scheduled Task Plugins (QuickJS-NG single-file JS), and Local Usage Collector Plugins (offline read-only WASM). Use whenever the user wants to create, modify, debug, package, or publish an Huzfapi plugin, provider adapter, check-in/keep-alive task script, or local client usage collector.
 metadata:
   author: Huzfapi
-  version: "1.0.14"
+  version: "1.0.15"
 ---
 
 # Huzfapi Plugin Builder
 
-**Migration for the renamed Huzfapi 1.0.0 build.** Older plugins need review. Rebuild provider WASM with the `huzfapi` host import module. Use the `huzfapi-pack-v1` signing prefix for providers and `huzfapi-collector-v1` for collectors. Use the `@huzfapi-task-plugin` header for tasks. Update IDs and references in every manifest, then repackage. Use a locally adapted SDK. Upstream links are source references. Automatic indexing and online distribution require a separately configured site and CDN.
+**Provider compatibility (Plugin Builder 1.0.15).** Hosts with this compatibility update accept unchanged `agent2api-wasm-*` provider packages with `agent2api` imports and the `agent2api-pack-v1` signing prefix. Other providers keep `huzfapi` and `huzfapi-pack-v1`. Do not rename a signed package. Unsupported capabilities still require a compatible host or plugin build. Custom callback IDs may share a built-in prefix, but not its exact ID; each profile allows up to 16 ports and 48 exact HTTPS origins. Older hosts may reject these profiles. Collectors and tasks still use `huzfapi-collector-v1` and `@huzfapi-task-plugin` respectively.
 
 Use this skill whenever the user asks to create, adapt, package, test, or publish a plugin for **Huzfapi**.
 

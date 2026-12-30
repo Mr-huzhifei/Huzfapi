@@ -9,7 +9,7 @@ use super::skill_package::SkillFile;
 
 pub const PLUGIN_BUILDER_SERVICE_ID: &str = "plugin-builder";
 pub const PLUGIN_BUILDER_SKILL_NAME: &str = "huzfapi-plugin-builder";
-pub const PLUGIN_BUILDER_SKILL_VERSION: &str = "1.0.14";
+pub const PLUGIN_BUILDER_SKILL_VERSION: &str = "1.0.15";
 pub const PLUGIN_BUILDER_DOCS_URL: &str = "https://github.com/Mr-huzhifei/Huzfapi/blob/main/docs/plugin-development.md";
 
 const SKILL_MD: &str = include_str!("plugin_builder_assets/SKILL.md");

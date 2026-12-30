@@ -734,6 +734,12 @@ pub struct PackSignature {
     pub target: Option<String>,
 }
 
+impl PackManifest {
+    pub fn wasm_import_module(&self) -> &'static str {
+        if self.id.starts_with("agent2api-wasm-") { "agent2api" } else { "huzfapi" }
+    }
+}
+
 /// 验签载荷：**包内容**的规范化摘要，不是 zip 字节。
 ///
 /// ── 为什么不直接签 zip ─────────────────────────────────────
@@ -804,8 +810,9 @@ pub fn signing_payload(
         .map(|(path, hash)| format!("{path}={hash}"))
         .collect();
     ui.sort();
+    let namespace = if target == "wasm32-unknown-unknown" { manifest.wasm_import_module() } else { "huzfapi" };
     format!(
-        "huzfapi-pack-v1\nid={}\nversion={}\nprotocol={}\ntarget={}\nproviders={}\nentry={}\nbinary={}\nui={}\n",
+        "{namespace}-pack-v1\nid={}\nversion={}\nprotocol={}\ntarget={}\nproviders={}\nentry={}\nbinary={}\nui={}\n",
         manifest.id,
         manifest.version,
         manifest.protocol,

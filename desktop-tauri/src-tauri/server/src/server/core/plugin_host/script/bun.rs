@@ -56,7 +56,11 @@ fn asset() -> Result<(&'static str, &'static str), String> {
                     .flatten()
                     .any(|entry| entry.file_name().to_string_lossy().starts_with("ld-musl-"))
             }));
-    match (std::env::consts::OS, std::env::consts::ARCH, musl) {
+    asset_for(std::env::consts::OS, std::env::consts::ARCH, musl)
+}
+
+fn asset_for(os: &str, arch: &str, musl: bool) -> Result<(&'static str, &'static str), String> {
+    match (os, arch, musl) {
         ("windows", "x86_64", _) => Ok((
             "bun-windows-x64-baseline",
             "78c221c2376f79731ccf4e4af0b3bb46d81fefa3296c5abee09ad8a1b21e68c6",
@@ -223,14 +227,10 @@ pub async fn ensure() -> Result<PathBuf, String> {
         validate_managed(&path).await?;
         return Ok(path);
     }
-    if !crate::server::core::update::website::site_configured() {
-        return Err("尚未配置托管 Bun 下载源，请在插件设置中使用系统 Bun 或指定本地路径".into());
-    }
     let (target, checksum) = asset()?;
     super::operations::stage("runtime", "正在下载 Bun 运行时");
-    let url =
-        format!("{}/downloads/runtimes/bun/{VERSION}/{target}.zip", crate::server::core::update::website::ORIGIN);
-    let bytes = super::download::bytes(&url, 200 * 1024 * 1024, Some(checksum)).await?;
+    let url = super::website::bun_url(VERSION, target);
+    let bytes = super::download::managed_bun(&url, checksum).await?;
     let destination = path.clone();
     tokio::task::spawn_blocking(move || extract(&bytes, target, &destination))
         .await
@@ -750,4 +750,34 @@ fn extract(bytes: &[u8], target: &str, destination: &Path) -> Result<(), String>
         .persist_noclobber(destination)
         .map_err(|error| error.to_string())?;
     Ok(())
+}
+
+#[cfg(test)]
+#[tokio::test]
+#[ignore = "downloads and verifies the official Bun runtime in a fresh isolated home"]
+async fn managed_bun_installs_and_reuses_verified_runtime() {
+    let root = crate::server::config::config_dir();
+    assert!(root.is_absolute() && root.file_name().unwrap().to_string_lossy().starts_with("isolated-"));
+    assert_eq!(std::env::var_os("HUZFAPI_PROXY_HOME").as_deref(), Some(root.as_os_str()));
+    assert!(bun_config::env_override_path().is_none());
+    assert_eq!(bun_config::load_settings().mode, BunMode::Managed);
+    let path = installed().unwrap();
+    assert!(!path.exists());
+    assert_eq!(ensure().await.unwrap(), path);
+    assert_eq!(probe_managed(&path).await.unwrap(), VERSION);
+    assert_eq!(ensure().await.unwrap(), path);
+}
+
+#[cfg(test)]
+#[tokio::test]
+#[ignore = "downloads both Linux Docker runtime archives from the production distribution site"]
+async fn docker_bun_archives_match_the_pinned_checksums_and_entry_names() {
+    for arch in ["x86_64", "aarch64"] {
+        let (target, checksum) = asset_for("linux", arch, false).unwrap();
+        let url = super::website::bun_url(VERSION, target);
+        let bytes = super::download::managed_bun(&url, checksum).await.unwrap();
+        println!("{target} {VERSION} verified {} bytes", bytes.len());
+        let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+        assert!(zip.by_name(&format!("{target}/bun")).unwrap().is_file());
+    }
 }
