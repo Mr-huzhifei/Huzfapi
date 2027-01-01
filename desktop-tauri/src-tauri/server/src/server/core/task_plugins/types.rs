@@ -9,7 +9,12 @@ use super::cron_schedule::{validate_cron, validate_timezone, DEFAULT_TIMEZONE};
 use crate::server::core::plugin_host::PackInstallSource;
 
 pub const HEADER_MARKER: &str = "@huzfapi-task-plugin";
+pub const COMPAT_HEADER_MARKER: &str = "@agent2api-task-plugin";
 pub const TASK_SCRIPT_TARGET: &str = "task-script";
+
+pub fn has_header_marker(text: &str) -> bool {
+    text.contains(HEADER_MARKER) || text.contains(COMPAT_HEADER_MARKER)
+}
 pub const MAX_SCRIPT_BYTES: usize = 256 * 1024;
 pub const MAX_FIELDS: usize = 64;
 pub const MAX_ACTIONS: usize = 16;
@@ -456,7 +461,10 @@ pub fn parse_single_file(raw: &str, fallback_source: &str) -> Result<TaskPlugin,
     let block = after_open[..end_rel].trim();
     let json_text = block
         .strip_prefix(HEADER_MARKER)
-        .ok_or_else(|| format!("头部声明块必须以 {HEADER_MARKER} 开头"))?
+        .or_else(|| block.strip_prefix(COMPAT_HEADER_MARKER))
+        .ok_or_else(|| {
+            format!("头部声明块必须以 {HEADER_MARKER} 或 {COMPAT_HEADER_MARKER} 开头")
+        })?
         .trim();
     let meta: Value = serde_json::from_str(json_text)
         .map_err(|error| format!("头部声明 JSON 格式有误：{error}"))?;
