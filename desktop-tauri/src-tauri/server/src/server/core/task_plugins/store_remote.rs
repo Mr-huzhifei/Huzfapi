@@ -11,8 +11,8 @@ use sha2::{Digest, Sha256};
 
 use super::store;
 use super::types::{
-    parse_single_file, validate_and_normalize_plugin, TaskPlugin, HEADER_MARKER, MAX_SCRIPT_BYTES,
-    TASK_SCRIPT_TARGET,
+    has_header_marker, parse_single_file, validate_and_normalize_plugin, TaskPlugin,
+    MAX_SCRIPT_BYTES, TASK_SCRIPT_TARGET,
 };
 use crate::server::core::{
     plugin_host::{catalog, third_party, PackInstallSource, OFFICIAL_PUBKEYS},
@@ -122,7 +122,7 @@ impl PreparedTaskZip {
 ///
 /// 判定条件（均在 2 MB 体积和 128 条目上限内）：
 /// 1. 存在唯一的 `pack.json` 且声明 `target == "task-script"` 或 `category == "scheduled_task"`；
-/// 2. 或不包含 `pack.json`，但存在带 `@huzfapi-task-plugin` 头部标记的 `script.js` / `plugin.js`。
+/// 2. 或不包含 `pack.json`，但存在带 `@huzfapi-task-plugin` / `@agent2api-task-plugin` 头部标记的 `script.js` / `plugin.js`。
 pub fn looks_like_task_plugin_zip(bytes: &[u8]) -> bool {
     if bytes.is_empty() || bytes.len() > MAX_ZIP_BYTES {
         return false;
@@ -181,7 +181,7 @@ pub fn looks_like_task_plugin_zip(bytes: &[u8]) -> bool {
     }
     script_preview
         .as_deref()
-        .is_some_and(|head| head.contains(HEADER_MARKER))
+        .is_some_and(has_header_marker)
 }
 
 /// 预览或本地批量安装前校验定时任务插件 ZIP 包。
@@ -910,6 +910,37 @@ export async function onSchedule() { return { level: "success", message: "ok" };
             .expect("oversized asset must fail before network request");
         assert!(err.contains("超过 2 MB 上限"), "unexpected err: {err}");
         assert!(!err.contains("图标地址无效"), "must not go through icon fetch_bytes");
+
+        let upstream_cdn_url = "https://cdn.agent2api.dev/agent2api/plugins/agent2api-task-newapi-login-checkin/task-newapi-login-checkin-v1.0.2/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef/agent2api-task-newapi-login-checkin-1.0.2-task-script.zip";
+        let err = download_zip_bytes(upstream_cdn_url, (MAX_ZIP_BYTES as u64) + 1, None)
+            .await
+            .err()
+            .expect("oversized upstream cdn asset must pass url validation and fail on size");
+        assert!(err.contains("超过 2 MB 上限"), "unexpected err: {err}");
+    }
+
+    #[test]
+    fn recognizes_and_imports_compat_agent2api_task_plugin_zip() {
+        let compat_script = SAMPLE_SCRIPT.replace("@huzfapi-task-plugin", "@agent2api-task-plugin");
+        let with_manifest = make_zip(&[
+            (
+                "pack.json",
+                r#"{"id":"demo-task-plugin","name":"示例定时插件","version":"1.2.3","category":"scheduled_task","target":"task-script","entry":"script.js"}"#,
+            ),
+            ("script.js", &compat_script),
+        ]);
+        assert!(looks_like_task_plugin_zip(&with_manifest));
+        let prepared = prepare_zip_bytes(&with_manifest, Some("demo-task-plugin"), Some("1.2.3"))
+            .expect("compat task plugin zip should prepare");
+        assert_eq!(prepared.id(), "demo-task-plugin");
+        assert_eq!(prepared.version(), "1.2.3");
+
+        let script_only = make_zip(&[("script.js", &compat_script)]);
+        assert!(looks_like_task_plugin_zip(&script_only));
+        let imported = import_zip_bytes(&script_only, false)
+            .expect("script-only compat task zip should import");
+        assert_eq!(imported.id, "demo-task-plugin");
+        assert_eq!(imported.version, "1.2.3");
     }
 
     #[test]

@@ -187,7 +187,8 @@ pub async fn read_detail(path: &str) -> Option<PluginDetail> {
 }
 
 pub async fn read_store_icon(path: &str) -> Option<String> {
-    let is_cdn = path.starts_with(&format!("{}/advertisements/", website::CDN_ORIGIN));
+    let is_cdn = path.starts_with(&format!("{}/advertisements/", website::CDN_ORIGIN))
+        || path.starts_with(&format!("{}/advertisements/", website::MAGPIE_CDN_ORIGIN));
     if !is_cdn && !path.starts_with("/plugin-assets/") && !path.starts_with("/api/media/") { return None; }
     if path.contains("..") || path.contains(['?', '#', '\\']) { return None; }
     let mime = match path.rsplit('.').next()?.to_ascii_lowercase().as_str() {

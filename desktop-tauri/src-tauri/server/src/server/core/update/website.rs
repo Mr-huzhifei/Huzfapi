@@ -150,6 +150,7 @@ pub fn trusted_url(value: &str) -> bool {
         let github_cdn = origin == GITHUB_ASSETS_ORIGIN || origin == GITHUB_OBJECTS_ORIGIN;
         let allowed_origin = origin == ORIGIN
             || (origin == CDN_ORIGIN && (url.path().starts_with("/huzfapi/") || url.path().starts_with("/advertisements/")))
+            || (origin == MAGPIE_CDN_ORIGIN && url.path().starts_with("/advertisements/"))
             || magpie_url_parts(&url)
             || (origin == GITHUB_ORIGIN && url.path().starts_with(&format!("/{RELEASES_REPO}/")))
             || (origin == GITHUB_API_ORIGIN && url.path().starts_with(&format!("/repos/{RELEASES_REPO}/")))
@@ -204,6 +205,8 @@ pub fn download_url(value: &str) -> bool {
         } else if origin == MAGPIE_ORIGIN {
             url.path().starts_with("/downloads/plugins/")
                 || url.path().starts_with("/api/plugins/")
+        } else if origin == MAGPIE_CDN_ORIGIN {
+            url.path().starts_with("/agent2api/plugins/")
         } else {
             github_cdn
         };
@@ -264,6 +267,14 @@ pub fn plugin_url(value: &str, id: &str, tag: &str, name: &str) -> bool {
         return matches!(
             parts.iter().map(String::as_str).collect::<Vec<_>>().as_slice(),
             ["huzfapi", "plugins", pid, ptag, hash, pname]
+                if *pid == id && *ptag == tag && is_sha256_hex(hash) && *pname == name
+        );
+    }
+    if url.origin().ascii_serialization() == MAGPIE_CDN_ORIGIN {
+        let Some(parts) = decoded_segments(&url) else { return false; };
+        return matches!(
+            parts.iter().map(String::as_str).collect::<Vec<_>>().as_slice(),
+            ["agent2api", "plugins", pid, ptag, hash, pname]
                 if *pid == id && *ptag == tag && is_sha256_hex(hash) && *pname == name
         );
     }
@@ -348,6 +359,10 @@ pub fn installer_url(value: &str, repository: &str, tag: &str, name: &str) -> bo
     })
 }
 
+fn community_download_redirect_url(value: &str) -> bool {
+    community_plugins_download_url(value) || plugin_download_url(value)
+}
+
 /// 每次跳转均检查官网与资源类型，避免由可信入口跳到外部下载站。
 pub async fn request(
     value: &str,
@@ -358,8 +373,9 @@ pub async fn request(
         return Err(UpdateError::new("Huzfapi 尚未配置独立站或 CDN，请使用本地资源或自定义插件源"));
     }
     if !trusted_url(value) { return Err(UpdateError::new("更新只允许访问 Huzfapi 官网或 GitHub Releases")); }
-    let download = download_url(value) || bun_download_url(value);
-    let valid: fn(&str) -> bool = if api_url(value) { api_url }
+    let download = download_url(value) || bun_download_url(value) || community_plugins_download_url(value);
+    let valid: fn(&str) -> bool = if community_plugins_download_url(value) { community_download_redirect_url }
+        else if api_url(value) { api_url }
         else if bun_download_url(value) { bun_download_url }
         else if magpie_download_url(value) { magpie_download_url }
         else if plugin_download_url(value) { plugin_download_url }
@@ -417,7 +433,9 @@ pub async fn fetch_bytes(value: &str, limit: usize) -> Result<Vec<u8>, UpdateErr
         } else if origin == MAGPIE_ORIGIN {
             url.path().starts_with("/plugin-assets/") && url.query().is_none()
         } else if origin == MAGPIE_CDN_ORIGIN {
-            url.path().starts_with("/agent2api/community-icons/") && url.query().is_none()
+            (url.path().starts_with("/agent2api/community-icons/")
+                || url.path().starts_with("/advertisements/"))
+                && url.query().is_none()
         } else {
             false
         }
@@ -526,6 +544,32 @@ mod tests {
         assert!(trusted_url(
             "https://cdn.agent2api.dev/agent2api/community-icons/demo.png"
         ));
+        let hash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+        let cdn_plugin = format!(
+            "https://cdn.agent2api.dev/agent2api/plugins/agent2api-wasm-commandcode/wasm-commandcode-v0.1.3/{hash}/agent2api-wasm-commandcode-0.1.3-wasm32-unknown-unknown.zip"
+        );
+        assert!(download_url(&cdn_plugin));
+        assert!(plugin_download_url(&cdn_plugin));
+        assert!(super::super::assert_downloadable(&cdn_plugin).is_ok());
+        assert!(plugin_url(
+            &cdn_plugin,
+            "agent2api-wasm-commandcode",
+            "wasm-commandcode-v0.1.3",
+            "agent2api-wasm-commandcode-0.1.3-wasm32-unknown-unknown.zip",
+        ));
+        assert!(!plugin_url(
+            &cdn_plugin,
+            "agent2api-wasm-other",
+            "wasm-commandcode-v0.1.3",
+            "agent2api-wasm-commandcode-0.1.3-wasm32-unknown-unknown.zip",
+        ));
+        assert!(community_download_redirect_url(&cdn_plugin));
+        assert!(community_download_redirect_url(
+            "https://agent2api.dev/api/plugins/community-plugins/download?repo=owner%2Frepo&tag=v1&asset=demo.zip"
+        ));
+        assert!(!community_download_redirect_url("https://example.com/demo.zip"));
+        assert!(trusted_url("https://cdn.agent2api.dev/advertisements/banner.png"));
+        assert!(!download_url("https://cdn.agent2api.dev/advertisements/banner.png"));
     }
 
     #[test]

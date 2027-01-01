@@ -3,8 +3,9 @@ use std::collections::HashMap;
 use serde_json::json;
 
 use super::manifest::{
-    is_safe_env_var, is_safe_rel_path, is_valid_slug, looks_like_collector_zip, prepare_zip_bytes,
-    AllowedRootSpec,
+    collector_signing_payload, is_safe_env_var, is_safe_rel_path, is_valid_slug,
+    looks_like_collector_zip, prepare_zip_bytes, AllowedRootSpec, CollectorDescriptor,
+    CollectorPackManifest,
 };
 use super::protocol::{record_to_ingest_item, CollectorScanRecord, RECENT_ACCOUNT_WINDOW_MS};
 use super::roots::{discover_for_manifest, PathGuard};
@@ -433,4 +434,46 @@ fn chunked_ingest_dedup_reasoning_backfill_and_file_state_normalization() {
             !states.contains_key(r"\\?\C:\Users\demo\.gemini\antigravity\conversations\conv-1.db")
         );
     }
+}
+
+#[test]
+fn collector_signing_payload_selects_prefix_by_pack_namespace() {
+    let make_manifest = |id: &str| CollectorPackManifest {
+        id: id.into(),
+        name: "Antigravity".into(),
+        description: String::new(),
+        version: "0.1.3".into(),
+        category: "local_collector".into(),
+        protocol: 1,
+        collector: CollectorDescriptor {
+            id: "antigravity".into(),
+            name: "Antigravity".into(),
+            default_enabled: true,
+            path_hint: String::new(),
+            path_note: String::new(),
+        },
+        entry: [(
+            "wasm32-unknown-unknown".to_string(),
+            "antigravity.wasm".to_string(),
+        )]
+        .into_iter()
+        .collect(),
+        icons: None,
+        homepage: None,
+        signature: None,
+    };
+
+    let upstream = collector_signing_payload(
+        &make_manifest("agent2api-collector-antigravity"),
+        b"wasm-bytes",
+        b"wasm-json",
+    );
+    assert!(upstream.starts_with("agent2api-collector-v1\nid=agent2api-collector-antigravity\n"));
+
+    let local = collector_signing_payload(
+        &make_manifest("huzfapi-collector-antigravity"),
+        b"wasm-bytes",
+        b"wasm-json",
+    );
+    assert!(local.starts_with("huzfapi-collector-v1\nid=huzfapi-collector-antigravity\n"));
 }

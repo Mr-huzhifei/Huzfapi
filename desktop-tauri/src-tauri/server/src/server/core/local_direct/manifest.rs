@@ -456,6 +456,28 @@ fn decode_hex_32(hex: &str) -> Option<[u8; 32]> {
     Some(out)
 }
 
+pub(super) fn collector_signing_payload(
+    manifest: &CollectorPackManifest,
+    wasm_bytes: &[u8],
+    wasm_json_bytes: &[u8],
+) -> String {
+    let prefix = if manifest.id.starts_with("agent2api-collector-") {
+        "agent2api-collector-v1"
+    } else {
+        "huzfapi-collector-v1"
+    };
+    format!(
+        "{prefix}\nid={}\nversion={}\nprotocol={}\ncollector={}\ntarget={}\nbinary={}\nwasm={}\n",
+        manifest.id,
+        manifest.version,
+        manifest.protocol,
+        manifest.collector.id,
+        COLLECTOR_TARGET,
+        sha256_hex(wasm_bytes),
+        sha256_hex(wasm_json_bytes),
+    )
+}
+
 fn verify_collector_signature(
     manifest: &CollectorPackManifest,
     wasm_bytes: &[u8],
@@ -501,16 +523,7 @@ fn verify_collector_signature(
     };
     let signature = Signature::from_bytes(&sig_arr);
 
-    let payload = format!(
-        "huzfapi-collector-v1\nid={}\nversion={}\nprotocol={}\ncollector={}\ntarget={}\nbinary={}\nwasm={}\n",
-        manifest.id,
-        manifest.version,
-        manifest.protocol,
-        manifest.collector.id,
-        COLLECTOR_TARGET,
-        sha256_hex(wasm_bytes),
-        sha256_hex(wasm_json_bytes),
-    );
+    let payload = collector_signing_payload(manifest, wasm_bytes, wasm_json_bytes);
     match verifying_key.verify(payload.as_bytes(), &signature) {
         Ok(()) => (SignatureState::Verified, None),
         Err(_) => (

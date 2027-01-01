@@ -163,16 +163,36 @@ fn sanitize_params(provider: &str, method: &str, trusted_conversation: bool, par
     }
 }
 
+fn resolve_import_namespace(
+    module: &Module,
+    default_namespace: &'static str,
+) -> Result<&'static str, String> {
+    let mut resolved: Option<&'static str> = None;
+    for import in module.imports() {
+        let imported_ns = match import.module() {
+            "huzfapi" => "huzfapi",
+            "agent2api" => "agent2api",
+            _ => return Err("Wasm 模块导入了未授权的系统接口".into()),
+        };
+        if !matches!(import.name(), "call" | "read") {
+            return Err("Wasm 模块导入了未授权的系统接口".into());
+        }
+        if let Some(prev) = resolved {
+            if prev != imported_ns {
+                return Err("Wasm 模块混用了多个宿主命名空间".into());
+            }
+        } else {
+            resolved = Some(imported_ns);
+        }
+    }
+    Ok(resolved.unwrap_or(default_namespace))
+}
+
 impl Runtime {
     pub async fn load(path: std::path::PathBuf, shared: Arc<Shared>) -> Result<Arc<Self>, String> {
         let (module, module_digest) = super::compilation::load(path, &shared.cancel).await?;
         let engine = module.engine();
-        let namespace = shared.options.import_module;
-        for import in module.imports() {
-            if import.module() != namespace || !matches!(import.name(), "call" | "read") {
-                return Err("Wasm 模块导入了未授权的系统接口".into());
-            }
-        }
+        let namespace = resolve_import_namespace(&module, shared.options.import_module)?;
         let mut linker: Linker<State> = Linker::new(engine);
         linker.func_wrap_async(namespace, "call", |mut caller: Caller<'_, State>, (ptr, len): (i32, i32)| {
             let received = tokio::time::Instant::now();
@@ -713,5 +733,90 @@ mod tests {
         sanitize_params("workbuddy", proto::methods::gateway::CONVERSATION, true, &mut empty_auth);
         assert!(empty_auth.get("workbuddyCaller").is_none());
         assert_eq!(empty_auth["headers"].as_object().unwrap().len(), 1);
+    }
+
+    fn push_uleb128(out: &mut Vec<u8>, mut val: usize) {
+        loop {
+            let mut byte = (val & 0x7f) as u8;
+            val >>= 7;
+            if val != 0 {
+                byte |= 0x80;
+            }
+            out.push(byte);
+            if val == 0 {
+                break;
+            }
+        }
+    }
+
+    fn wasm_with_imports(imports: &[(&str, &str)]) -> Vec<u8> {
+        let mut wasm = vec![0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00];
+        let types: &[u8] = &[1, 0x60, 2, 0x7f, 0x7f, 1, 0x7f];
+        wasm.push(1);
+        push_uleb128(&mut wasm, types.len());
+        wasm.extend_from_slice(types);
+        if !imports.is_empty() {
+            let mut imp = Vec::new();
+            push_uleb128(&mut imp, imports.len());
+            for (module, name) in imports {
+                push_uleb128(&mut imp, module.len());
+                imp.extend_from_slice(module.as_bytes());
+                push_uleb128(&mut imp, name.len());
+                imp.extend_from_slice(name.as_bytes());
+                imp.push(0x00);
+                imp.push(0x00);
+            }
+            wasm.push(2);
+            push_uleb128(&mut wasm, imp.len());
+            wasm.extend_from_slice(&imp);
+        }
+        wasm
+    }
+
+    #[test]
+    fn resolve_import_namespace_supports_community_agent2api_and_huzfapi_modules() {
+        let mut config = wasmtime::Config::new();
+        super::super::configure_compatible_target(&mut config).expect("target config");
+        let engine = wasmtime::Engine::new(&config).expect("engine");
+
+        let community_agent2api = wasmtime::Module::new(
+            &engine,
+            wasm_with_imports(&[("agent2api", "call"), ("agent2api", "read")]),
+        )
+        .expect("compile community module");
+        assert_eq!(
+            super::resolve_import_namespace(&community_agent2api, "huzfapi").expect("allow agent2api"),
+            "agent2api"
+        );
+
+        let huzfapi_mod = wasmtime::Module::new(
+            &engine,
+            wasm_with_imports(&[("huzfapi", "call"), ("huzfapi", "read")]),
+        )
+        .expect("compile huzfapi module");
+        assert_eq!(
+            super::resolve_import_namespace(&huzfapi_mod, "agent2api").expect("allow huzfapi"),
+            "huzfapi"
+        );
+
+        let empty_mod = wasmtime::Module::new(&engine, wasm_with_imports(&[])).expect("compile empty");
+        assert_eq!(
+            super::resolve_import_namespace(&empty_mod, "huzfapi").expect("fallback default"),
+            "huzfapi"
+        );
+
+        let mixed = wasmtime::Module::new(
+            &engine,
+            wasm_with_imports(&[("agent2api", "call"), ("huzfapi", "read")]),
+        )
+        .expect("compile mixed");
+        assert!(super::resolve_import_namespace(&mixed, "huzfapi").is_err());
+
+        let unauthorized = wasmtime::Module::new(
+            &engine,
+            wasm_with_imports(&[("wasi_snapshot_preview1", "fd_write")]),
+        )
+        .expect("compile unauthorized");
+        assert!(super::resolve_import_namespace(&unauthorized, "huzfapi").is_err());
     }
 }

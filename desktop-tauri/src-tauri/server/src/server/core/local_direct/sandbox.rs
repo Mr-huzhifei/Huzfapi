@@ -3,7 +3,8 @@
 //! ── 安全边界 ──────────────────────────────────────────────────
 //! 1. **零联网 / 零写盘 / 零环境变量 / 零进程启动**：只暴露 `clock.now`、`runtime.platform`、
 //!    受 `PathGuard` 约束的 `fs.*`（严格只读）与 `sqlite.query`（严格只读快照 + 仅限 SELECT）。
-//! 2. **静态导入校验**：只允许导入 `huzfapi.call` 与 `huzfapi.read`；拒绝一切 WASI 或外部导入。
+//! 2. **静态导入校验**：只允许导入 `huzfapi.call` / `huzfapi.read`（以及兼容的上游 `agent2api.call` /
+//!    `agent2api.read`）；拒绝一切 WASI 或外部导入，且同一模块不得混用命名空间。
 //! 3. **资源限制**：强内存上限（`memory_mib`）、指令燃料（fuel）与单次宿主调用次数上限，
 //!    防止死循环或异常插件拖慢主程序。
 
@@ -92,14 +93,34 @@ pub fn invalidate_cache_for(wasm_path: &Path) {
     }
 }
 
-fn verify_module_abi(module: &Module) -> Result<(), String> {
+fn verify_module_abi(module: &Module) -> Result<&'static str, String> {
+    let mut namespace: Option<&'static str> = None;
     for import in module.imports() {
-        if import.module() != "huzfapi" || !matches!(import.name(), "call" | "read") {
+        let imported_ns = match import.module() {
+            "huzfapi" => "huzfapi",
+            "agent2api" => "agent2api",
+            other => {
+                return Err(format!(
+                    "采集插件导入了未授权的系统接口：{other}.{}",
+                    import.name()
+                ));
+            }
+        };
+        if !matches!(import.name(), "call" | "read") {
             return Err(format!(
                 "采集插件导入了未授权的系统接口：{}.{}",
                 import.module(),
                 import.name()
             ));
+        }
+        if let Some(prev) = namespace {
+            if prev != imported_ns {
+                return Err(format!(
+                    "采集插件混用了多个宿主命名空间：{prev} 与 {imported_ns}"
+                ));
+            }
+        } else {
+            namespace = Some(imported_ns);
         }
     }
     let exports: HashSet<&str> = module.exports().map(|e| e.name()).collect();
@@ -108,7 +129,7 @@ fn verify_module_abi(module: &Module) -> Result<(), String> {
             return Err(format!("采集插件缺少必需导出符号：{required}"));
         }
     }
-    Ok(())
+    Ok(namespace.unwrap_or("huzfapi"))
 }
 
 /// 在安装前校验原始 Wasm 字节的导入表与导出表。
@@ -116,14 +137,14 @@ pub fn validate_wasm_module(bytes: &[u8]) -> Result<(), String> {
     let eng = engine()?;
     let module = Module::new(&eng, bytes)
         .map_err(|err| format!("采集插件 Wasm 模块无效：{err}"))?;
-    verify_module_abi(&module)
+    verify_module_abi(&module).map(|_| ())
 }
 
-fn build_linker(eng: &Engine) -> Result<Linker<CollectorState>, String> {
+fn build_linker(eng: &Engine, namespace: &str) -> Result<Linker<CollectorState>, String> {
     let mut linker: Linker<CollectorState> = Linker::new(eng);
     linker
         .func_wrap(
-            "huzfapi",
+            namespace,
             "call",
             |mut caller: Caller<'_, CollectorState>, ptr: i32, len: i32| -> wasmtime::Result<i32> {
                 let bytes = read_wasm_bytes(&mut caller, ptr, len)?;
@@ -164,7 +185,7 @@ fn build_linker(eng: &Engine) -> Result<Linker<CollectorState>, String> {
 
     linker
         .func_wrap(
-            "huzfapi",
+            namespace,
             "read",
             |mut caller: Caller<'_, CollectorState>, ptr: i32, cap: i32| -> wasmtime::Result<i32> {
                 let len = caller.data().reply.len();
@@ -203,8 +224,8 @@ fn load_compiled(wasm_path: &Path) -> Result<Arc<CompiledCollector>, String> {
     let eng = engine()?;
     let module = Module::new(&eng, &bytes)
         .map_err(|err| format!("编译采集插件模块失败：{err}"))?;
-    verify_module_abi(&module)?;
-    let linker = build_linker(&eng)?;
+    let namespace = verify_module_abi(&module)?;
+    let linker = build_linker(&eng, namespace)?;
     let pre = linker
         .instantiate_pre(&module)
         .map_err(|err| format!("预实例化采集插件失败：{err}"))?;
@@ -692,4 +713,119 @@ fn host_sqlite_query(
 
     open_readonly_with_snapshot(&path, |conn| run_select_on_conn(conn, &sql, &bound, max_rows))
         .map_err(|err| ("sqlite", err))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn push_uleb128(out: &mut Vec<u8>, mut val: usize) {
+        loop {
+            let mut byte = (val & 0x7f) as u8;
+            val >>= 7;
+            if val != 0 {
+                byte |= 0x80;
+            }
+            out.push(byte);
+            if val == 0 {
+                break;
+            }
+        }
+    }
+
+    fn push_section(out: &mut Vec<u8>, id: u8, payload: &[u8]) {
+        out.push(id);
+        push_uleb128(out, payload.len());
+        out.extend_from_slice(payload);
+    }
+
+    fn push_name(out: &mut Vec<u8>, s: &str) {
+        push_uleb128(out, s.len());
+        out.extend_from_slice(s.as_bytes());
+    }
+
+    fn minimal_collector_wasm(imports: &[(&str, &str)]) -> Vec<u8> {
+        let mut wasm = vec![0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00];
+        let types: &[u8] = &[
+            4,
+            0x60, 2, 0x7f, 0x7f, 1, 0x7f,
+            0x60, 0, 1, 0x7f,
+            0x60, 1, 0x7f, 1, 0x7f,
+            0x60, 2, 0x7f, 0x7f, 1, 0x7e,
+        ];
+        push_section(&mut wasm, 1, types);
+
+        if !imports.is_empty() {
+            let mut imp = Vec::new();
+            push_uleb128(&mut imp, imports.len());
+            for (module, name) in imports {
+                push_name(&mut imp, module);
+                push_name(&mut imp, name);
+                imp.push(0x00);
+                imp.push(0x00);
+            }
+            push_section(&mut wasm, 2, &imp);
+        }
+
+        push_section(&mut wasm, 3, &[3, 1, 2, 3]);
+        push_section(&mut wasm, 5, &[1, 0x00, 1]);
+
+        let n = imports.len();
+        let mut exp = Vec::new();
+        push_uleb128(&mut exp, 4);
+        push_name(&mut exp, "memory");
+        exp.push(0x02);
+        push_uleb128(&mut exp, 0);
+        for (idx, name) in ["a2a_abi_version", "a2a_alloc", "a2a_call"]
+            .into_iter()
+            .enumerate()
+        {
+            push_name(&mut exp, name);
+            exp.push(0x00);
+            push_uleb128(&mut exp, n + idx);
+        }
+        push_section(&mut wasm, 7, &exp);
+
+        let code: &[u8] = &[
+            3,
+            4, 0, 0x41, 1, 0x0b,
+            4, 0, 0x41, 0, 0x0b,
+            4, 0, 0x42, 0, 0x0b,
+        ];
+        push_section(&mut wasm, 10, code);
+        wasm
+    }
+
+    #[test]
+    fn accepts_huzfapi_and_agent2api_imports_and_links_cleanly() {
+        let eng = engine().expect("engine");
+        for (expected_ns, imports) in [
+            ("huzfapi", vec![("huzfapi", "call"), ("huzfapi", "read")]),
+            ("agent2api", vec![("agent2api", "call"), ("agent2api", "read")]),
+            ("huzfapi", vec![]),
+        ] {
+            let bytes = minimal_collector_wasm(&imports);
+            assert!(validate_wasm_module(&bytes).is_ok());
+            let module = Module::new(&eng, &bytes).expect("compile");
+            let ns = verify_module_abi(&module).expect("verify");
+            assert_eq!(ns, expected_ns);
+            let linker = build_linker(&eng, ns).expect("linker");
+            assert!(linker.instantiate_pre(&module).is_ok());
+        }
+    }
+
+    #[test]
+    fn rejects_mixed_or_unauthorized_collector_imports() {
+        let mixed = minimal_collector_wasm(&[("agent2api", "call"), ("huzfapi", "read")]);
+        let err = validate_wasm_module(&mixed).err().expect("must reject mixed");
+        assert!(err.contains("混用"), "unexpected err: {err}");
+
+        let bad_mod = minimal_collector_wasm(&[("wasi_snapshot_preview1", "fd_read")]);
+        let err = validate_wasm_module(&bad_mod).err().expect("must reject wasi");
+        assert!(err.contains("未授权"), "unexpected err: {err}");
+
+        let bad_fn = minimal_collector_wasm(&[("agent2api", "exec")]);
+        let err = validate_wasm_module(&bad_fn).err().expect("must reject bad fn");
+        assert!(err.contains("未授权"), "unexpected err: {err}");
+    }
 }
